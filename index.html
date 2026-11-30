@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flows</title>
+<meta name="description" content="Flows: kartičky na opakovanie v odstupoch – balíky s kapitolami, import z Anki, txt, csv, Excelu a Flows kníh. Funguje aj offline.">
+<meta name="theme-color" content="#0f0c15">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="assets/styles/flows.css">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-180.png">
+</head>
+<body>
+<div class="fl-rail" id="rail">
+  <aside class="fl-side" id="side" aria-label="Balíky">
+    <div class="fl-side-h">
+      <span class="fl-logo"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Flows</span>
+      <button type="button" class="fl-ib" id="btnImp" title="Importovať (Anki, txt, csv, Excel, Flows…)" aria-label="Importovať"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+      <button type="button" class="fl-ib" id="btnNew" title="Nový balík" aria-label="Nový balík"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="fl-q"><input type="search" id="q" placeholder="Hľadať balík, kapitolu alebo kartu" aria-label="Hľadať" autocomplete="off"></div>
+    <div class="fl-mixes" id="mixes" aria-label="Výbery"></div>
+    <nav class="fl-tree" id="tree" aria-label="Balíky a kapitoly"></nav>
+    <div class="fl-info" id="sideInfo"></div>
+    <div class="fl-side-f" id="sideFoot">
+      <button type="button" data-f="import"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Import</button>
+      <button type="button" data-f="export"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>Export</button>
+      <button type="button" data-f="stats"><svg viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>Prehľad</button>
+      <button type="button" data-f="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Nastavenia</button>
+    </div>
+  </aside>
+
+  <section class="fl-main" aria-label="Flow">
+    <div class="fl-amb" id="amb" aria-hidden="true"></div>
+    <div class="kt">
+      <main class="kt-feed" id="feed" aria-label="Karty" tabindex="-1"></main>
+      <header class="kt-top">
+        <button type="button" class="kt-ico" id="btnMenu" aria-label="Balíky"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+        <div class="kt-title">
+          <div class="kt-mode" id="mode" role="group" aria-label="Režim"><button type="button" data-mode="uc" title="Učiť sa: celý výber po poradí, chyby sa zopakujú na konci kapitoly">Učiť</button><button type="button" data-mode="sk" title="Skúšať sa: opakovanie v odstupoch ako v Anki">Skúšať</button></div>
+          <span id="count" aria-live="polite"></span>
+        </div>
+        <div class="kt-top-r">
+          <button type="button" class="fl-flt" id="fltChip" hidden aria-label="Zrušiť hľadanie"><span id="fltT"></span><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <button type="button" class="kt-ico" id="btnTop" aria-label="Ponuka"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/></svg></button>
+        </div>
+        <div class="kt-prog" aria-hidden="true"><i id="prog"></i></div>
+      </header>
+    </div>
+  </section>
+</div>
+
+<dialog class="fl-dlg" id="dlg">
+  <div class="fl-dlg-h"><b id="dlgT"></b><button type="button" class="kt-ico" id="dlgX" aria-label="Zavrieť"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="fl-dlg-b" id="dlgB"></div>
+  <div class="fl-dlg-f" id="dlgF" hidden></div>
+</dialog>
+<div class="fl-toast" id="toast" role="status"></div>
+<input type="file" id="file" multiple hidden accept=".apkg,.colpkg,.flows,.txt,.csv,.tsv,.md,.json,.js,.xlsx,.zip,.anki2,.anki21,.gz">
+<noscript><p style="color:#fff;padding:24px">Flows potrebuje JavaScript.</p></noscript>
+
+<script src="assets/js/karty-sm2.js"></script>
+<script src="assets/js/karty-fsrs.js"></script>
+<script src="assets/js/karty-art.js"></script>
+<script src="assets/js/flows-store.js"></script>
+<script src="assets/js/flows-io.js"></script>
+<script src="assets/js/flows-app.js"></script>
+<script>
+  /* offline appka (len cez http/https – zo súboru na disku service worker nebeží) */
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) addEventListener("load", function () { navigator.serviceWorker.register("service-worker.js").catch(function () {}); });
+</script>
+</body>
+</html>
