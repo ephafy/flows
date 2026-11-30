@@ -732,6 +732,15 @@
     if (wide()) { if (on) $("q").focus(); return; }
     rail.scrollTo({ left: on ? 0 : sideEl.offsetWidth, behavior: "smooth" });
   }
+  $("btnBack").addEventListener("click", function () { showSide(false); });
+  /* mobil: kým je otvorené menu, vpravo vidno okraj karty – ťuknutie naň len zavrie menu (kartu neodkryje) */
+  ["pointerdown", "click"].forEach(function (ev) {
+    document.querySelector(".fl-main").addEventListener(ev, function (e) {
+      if (wide() || rail.scrollLeft > sideEl.offsetWidth / 2) return;
+      e.stopPropagation();
+      if (ev === "click") { e.preventDefault(); showSide(false); }
+    }, true);
+  });
   function counts() {
     var now = Date.now(), end = dayEnd(), out = {};
     decks.forEach(function (d) {

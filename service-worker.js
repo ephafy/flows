@@ -1,6 +1,6 @@
 /* Flows – offline: súbory appky sa uložia pri inštalácii, potom sa podávajú z vyrovnávacej pamäte a na pozadí obnovia.
    Pri zmene súborov appky zvýš VERSION. Údaje (balíky, postup) sú v IndexedDB, nie tu. */
-const VERSION = "2";
+const VERSION = "3";
 const CACHE = "flows-" + VERSION;
 const FILES = [
   "./", "index.html", "manifest.json",
