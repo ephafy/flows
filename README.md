@@ -1,6 +1,6 @@
 # FLOWS – všeobecná appka na kartičky s importom z Anki
 
-**Online: https://ephafy.github.io/flows/** (dá sa nainštalovať ako appka, funguje offline)
+**Online: https://ephafy.github.io/flows/** (dá sa nainštalovať ako appka, funguje offline) · zmeny tam nahrá dvojklik na `zverejnit.cmd`
 
 Alebo lokálne: otvor `index.html` (stačí dvojklik; cez http/https funguje aj offline a dá sa nainštalovať na plochu). Bez
 knižníc, bez buildu: všetko je v prehliadači (IndexedDB).
@@ -72,6 +72,7 @@ Názvy súborov v zátvorkách sú skúšobné súbory (nie sú súčasťou repo
 ## Súbory
 
 ```
+zverejnit.cmd / zverejnit.js  dvojklik = commit + push na GitHub (sám zvýši VERSION v service workeri), počká na Pages
 serve.js                      lokálny server (node, bez knižníc) · spusti-flows.cmd, flows-server.vbs = spúšťače
 index.html                    appka (ľavé menu, kanál, dialóg)
 assets/js/flows-app.js        rozhranie: výber, fronty Skúšať/Učiť, hodnotenie, editor balíka a karty, import/export dialógy
