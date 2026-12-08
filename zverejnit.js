@@ -26,7 +26,7 @@ const fail = (m) => { console.log("\n✗ " + m); process.exit(1); };
 try { git(["rev-parse", "--git-dir"]); } catch (e) { fail("Tento priečinok nie je git repozitár."); }
 
 /* 1. zmenené súbory */
-const changed = git(["status", "--porcelain"]).out.split("\n").filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, "").split(" -> ").pop());
+const changed = spawnSync("git", ["-c", "core.quotepath=off", "status", "--porcelain", "-uall"], { encoding: "utf8" }).stdout.split(/\r?\n/).filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, "").split(" -> ").pop());
 if (!changed.length) {
   console.log("Žiadne nové zmeny.");
 } else {
