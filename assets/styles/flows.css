@@ -391,3 +391,15 @@ label.chk input{width:18px;height:18px;accent-color:var(--fl-acc2);flex:none}
 .fl-tab th{font-size:12px;color:var(--fl-dim);font-weight:600}
 
 @media (max-height:640px){:root{--kt-meta:50px}.kt-rate .i{width:40px;height:40px}.kt-rail{gap:3px}.kt-f{--fs:30px}}
+
+/* test ABCD: bez kľúča, vymyslené možnosti, prehľad pri importe */
+.nokey.done .kt-op.pick{border-color:var(--kt-hard);background:rgba(242,184,75,.18)}
+.nokey.done .kt-op:not(.pick){opacity:.7}
+.kt-nokey{margin:0 0 10px;padding:9px 11px;border-radius:8px;background:rgba(242,184,75,.14);border:1px solid rgba(242,184,75,.4);font-size:calc(14.5px*var(--z));line-height:1.35}
+.kt-nokey p{margin:0}
+.kt-nokey .kt-btn{margin-top:8px}
+.kt-gen{margin:0 0 8px;font-size:calc(12.5px*var(--z));color:rgba(255,255,255,.62)}
+.fl-abcinfo{margin:10px 0;padding:9px 12px;border-radius:8px;background:rgba(79,208,138,.09);border:1px solid rgba(79,208,138,.3);font-size:14px}
+.fl-abcinfo ul{margin:6px 0 2px;padding-left:4px;list-style:none}
+.fl-abcinfo li{margin:3px 0;color:var(--fl-dim)}
+.fl-abcinfo .chk{margin-top:8px}

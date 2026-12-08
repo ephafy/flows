@@ -1,7 +1,18 @@
 # FLOWS – všeobecná appka na kartičky s importom z Anki
 
-Otvor `index.html` (stačí dvojklik; cez http/https funguje aj offline a dá sa nainštalovať na plochu). Bez servera, bez
+**Online: https://ephafy.github.io/flows/** (dá sa nainštalovať ako appka, funguje offline)
+
+Alebo lokálne: otvor `index.html` (stačí dvojklik; cez http/https funguje aj offline a dá sa nainštalovať na plochu). Bez
 knižníc, bez buildu: všetko je v prehliadači (IndexedDB).
+
+## Lokálny server a PWA
+
+`spusti-flows.cmd` (dvojklik) spustí skrytý server `serve.js` a otvorí **http://localhost:8484**. V Chrome/Edge potom
+ikona „Inštalovať“ v adresnom riadku → Flows ako appka na ploche (offline; server treba len na inštaláciu a novú verziu).
+
+- ručne: `node serve.js` (`--port 8484`, `--lan` = aj pre mobil na tej istej Wi-Fi, tam však bez https nejde inštalácia)
+- spúšťať pri prihlásení: skopíruj `flows-server.vbs` do priečinka **Po spustení** (Win+R → `shell:startup`); zrušenie = zmaž ho odtiaľ
+- balíky sú viazané na adresu: čo je v appke otvorenej zo súboru (`file:///…`), na localhoste nie je – prenes cez Export/Import `.flows`
 
 - **Vľavo menu**: balík → kapitoly → podkapitoly (strom). Ťuknutie na názov = učíš sa len to; začiarkávanie kombinuje
   viac balíkov a kapitol naraz; kombináciu ulož ako **Výber** (napr. „Skúška piatok“). Pri každom riadku počty ako v Anki:
@@ -32,6 +43,27 @@ knižníc, bez buildu: všetko je v prehliadači (IndexedDB).
 Testové otázky schované v obyčajných kartách (predná „A) … B) …“, zadná „✅ D) …“) sa samy premenia na klikací test a–d
 (napr. balík CHIAR z Anki).
 
+### Test ABCD z čohokoľvek (`FLOWS_IO.abcify`)
+
+Názvy súborov v zátvorkách sú skúšobné súbory (nie sú súčasťou repozitára).
+
+- **Správna podľa značiek**: zadná strana „✅ D) …“, „Správne: B“, alebo pri každej možnosti „✓ a) …“ / „✗ b) …“
+  s vlastným vysvetlením (zloží sa do „Ostatné možnosti: • … – …“), aj vykreslené `<div class="o ok">` (`anki_import.txt`).
+- **Anki s poľami testu** (Otázka / Možnosti alebo A, B, C… / Riešenie / Vysvetlenie) sa berie rovno z polí, bez šablóny
+  (`patofyziologia-testy.apkg`).
+- **Quizlet** s vlastným oddeľovačom kariet (`###`, `;;`, `;`…) a pojem/význam cez tabulátor alebo čiarku (`quizlet.txt`).
+- **Test bez kľúča** (prázdna zadná strana, `PATFYZ 3ZS2.apkg`) ostane testom s `d.k = -1`; správna sa doplní z rovnakej
+  otázky v inom balíku (test s kľúčom aj karta otázka → odpoveď), inak ju pri učení vyberieš a uložíš („✓ „B“ je správna“).
+- **Otázka → odpoveď na test** (zaškrtávatko pri importe, alebo ⋯ pri balíku → „Prerobiť na test ABCD“): krátke odpovede
+  (≤ 180 znakov, max. 2 riadky). Možnosti: 1. rovnaká otázka už je testom inde → jej možnosti a vysvetlenie (kľúč sa musí
+  zhodovať), 2. inak nesprávne z odpovedí iných kariet – rovnaký druh (číslo, %, ión, áno/nie), dĺžka a gramatický tvar,
+  príbuzná téma otázky, tá istá kapitola, plus protiklad správnej (zvyšuje ↔ znižuje, hyper ↔ hypo, je ↔ nie je…);
+  takéto karty majú `d.gen = 1` a v karte je poznámka. Poznámka za odpoveďou „⚠ sporné“ ide do vysvetlenia.
+- Porovnanie otázok a možností ignoruje diakritiku, medzery, interpunkciu, číslovanie a poznámky v zátvorkách;
+  „všetky uvedené“ = „oboma … pod a aj b“.
+- Pri importe viacerých súborov naraz sa najprv načítajú všetky, takže sa doplnia navzájom; po uložení sa testy bez kľúča
+  dopĺňajú v celej knižnici.
+
 ## Export (⤒)
 
 `.flows` (s postupom alebo bez, s obrázkami, celá záloha) · `.txt` pre Anki (Súbor → Importovať; kapitoly ako podbalíky)
@@ -40,6 +72,7 @@ Testové otázky schované v obyčajných kartách (predná „A) … B) …“,
 ## Súbory
 
 ```
+serve.js                      lokálny server (node, bez knižníc) · spusti-flows.cmd, flows-server.vbs = spúšťače
 index.html                    appka (ľavé menu, kanál, dialóg)
 assets/js/flows-app.js        rozhranie: výber, fronty Skúšať/Učiť, hodnotenie, editor balíka a karty, import/export dialógy
 assets/js/flows-io.js         formáty: ZIP, čítačka SQLite (Anki), protobuf, text/CSV/MD/XLSX/JSON, .flows, export
@@ -63,7 +96,8 @@ Zámerne rovnaký dátový model ako Flows v knihách (KNIHY-CORE), aby sa knihy
 - Plánovač a pozadia kariet sú tie isté súbory (`karty-sm2.js`, `karty-fsrs.js`, `karty-art.js`), test a–d je typ `abc`
   (`d: { o, k, w, fx }`, navyše `ks` pre viac správnych), kapitola má navyše `u` (nadradená kapitola).
 - Navyše oproti knihám: `cz` (doplňovačka – odpoveď nahradí otázku), `zt`/`zg` (zdroj a skupina doplňovačky z editora),
-  `tg` (štítky), `sus` v zázname postupu (pozastavená).
+  `tg` (štítky), `sus` v zázname postupu (pozastavená), v teste `d.k = -1` (kľúč chýba) a `d.gen` (nesprávne možnosti
+  vybrala appka).
 
 Interaktívne karty kníh (`zor`, `pri`, `roz`, `dop`, `num`, `obr`, reakcie) sa tu zatiaľ ukazujú ako otázka–odpoveď (`f`/`a`/`m`).
 

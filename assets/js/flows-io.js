@@ -12,6 +12,10 @@
      .json / .js       Flows kníh (window.PF_KARTY z assets/karty/karty-data.js), otázky appky (otazky/*.json),
                        postup z knihy (export „pf-karty“ z Nastavení Flows), pole objektov {front, back} / {question, answer, options…}
      .zip              všetko vyššie naraz (+ obrázky v ňom)
+     Quizlet           .txt s vlastným oddeľovačom kariet (###, ;;, ;…)
+
+   TEST ABCD  keyIndex(balíky) → fillKeys(balík, ix): test bez kľúča ← rovnaká otázka inde; abcify(balík, ix, convert):
+              navyše karty otázka → odpoveď na test (možnosti z rovnakej otázky inde, inak z ostatných odpovedí balíka)
 
    EXPORT  .flows (s postupom alebo bez, s médiami) · .txt pre Anki (tabulátor, #hlavičky – Súbor → Importovať v Anki)
            · .csv · .json vo formáte Flows kníh (window.PF_KARTY)
@@ -329,12 +333,13 @@
     function uniq(id) { var x = id, n = 2; while (used[x]) x = id + "-" + n++; used[x] = 1; return x; }
     rows.forEach(function (r) {
       var c = chapter(r.path), tg = r.tg && r.tg.length ? r.tg : undefined;
-      if (!r.mcq && r.a) r.mcq = toMcq(r.f, r.a);
-      if (r.mcq && r.mcq.o && r.mcq.o.length >= 2 && (r.mcq.k >= 0 || (r.mcq.ks && r.mcq.ks.length))) {
-        var q = r.mcq, ks = q.ks && q.ks.length > 1 ? q.ks : undefined, k = q.k >= 0 ? q.k : q.ks[0];
+      if (!r.mcq && !hasCloze(r.f)) r.mcq = toMcq(r.f, r.a);
+      /* test aj bez kľúča (k = -1): správna sa doplní z iného balíka (fillKeys) alebo sa označí pri učení */
+      if (r.mcq && r.mcq.o && r.mcq.o.length >= 2) {
+        var q = r.mcq, all = (q.ks && q.ks.length ? q.ks : q.k >= 0 ? [q.k] : []), ks = all.length > 1 ? all : undefined, k = all.length ? all[0] : -1;
         var fx = q.o.map(function (x, i) { return /^(všetk|ani jed|žiadn|neplatí ani|platí všetko|all of|none of|both)/i.test(plain(x)) ? i : -1; }).filter(function (i) { return i >= 0; });
         var card = { i: uniq(r.id || "q" + idOf(plain(r.f) + "\u0001" + q.o.map(plain).join("\u0001"))), k: "i", it: "abc", c: c, f: q.q || r.f,
-          d: { o: q.o, k: k, w: q.w || "", fx: fx }, a: (ks || [k]).map(function (j) { return q.o[j]; }).join("<br>"), m: q.w ? "<p>" + q.w + "</p>" : undefined, tg: tg };
+          d: { o: q.o, k: k, w: q.w || "", fx: fx }, a: all.map(function (j) { return q.o[j]; }).join("<br>"), m: q.w ? "<p>" + q.w + "</p>" : undefined, tg: tg };
         if (ks) card.d.ks = ks;
         cards.push(card);
         return;
@@ -353,37 +358,333 @@
     return { ch: ch, c: cards };
   }
   /* testová otázka schovaná v obyčajnej karte (častý tvar balíkov Anki aj tabuliek):
-     predná = otázka + riadky „A) …“, „B) …“; zadná začína písmenom správnej („✅ D) …“, „Správne: B“), zvyšok = vysvetlenie */
+     predná = otázka + riadky „A) …“, „B) …“; zadná = správna („✅ D) …“, „Správne: B“, „B) text možnosti“) a vysvetlenie,
+     alebo každá možnosť zvlášť so značkou „✓ a) …“ / „✗ b) …“ a vlastným vysvetlením pod ňou (tie sa zložia do
+     „Ostatné možnosti“). Prázdna zadná strana = test bez kľúča (k = -1). */
   function htmlLines(h) {
     return String(h || "").replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, "\n").split("\n").map(plain).filter(Boolean);
   }
   var MOPT = /^[^\p{L}\d(]{0,4}\(?([A-Ha-h])\s*[).:]\s*(.+)$/u;
-  function toMcq(f, a) {
-    if (!/[A-Ha-h]\s*[).:]/.test(f)) return null;
-    var L = htmlLines(f), q = [], o = [];
+  var LETL = /^[^\p{L}\d(]{0,4}\(?([A-Ha-h])\s*[).:](?:\s+|(?=[^\s.])|$)(.*)$/u;
+  var OKM = /[✓✔✅☑]|\((správn[ae]|spravne|correct|ok)\)/i, BADM = /[✗✘❌☒]/;
+  var KEYW = /^[^\p{L}\d(]{0,4}(?:správn\S*|spravn\S*|odpove\S*|answer|correct|kľúč|kluc)\s*(?:je|is)?\s*[:\-–=]?\s*\(?([A-Ha-h](?:\s*[,;&]\s*[A-Ha-h])*)\s*\)?\s*[).:]?(?:\s|$)/iu;
+  /* prvok s triedou ok/correct (vykreslené „Riešenie“) → značka ✓, aby ju našiel textový rozbor */
+  function markOk(h) { return String(h || "").replace(/(<[a-z][^>]*\bclass\s*=\s*["'][^"']*\b(ok|correct|right|good|spravne)\b[^"']*["'][^>]*>)/gi, "$1✓ "); }
+  function unmark(s) { return String(s).replace(/\s*[✓✔✅☑✗✘❌☒]\s*/g, " ").replace(/\((správn[ae]|spravne|correct|ok)\)/gi, "").trim(); }
+  function sameOpt(x, y) {
+    var a = optKey(x), b = optKey(y);
+    if (!a || !b) return false;
+    return a === b || (Math.min(a.length, b.length) >= 14 && (a.indexOf(b.slice(0, 40)) === 0 || b.indexOf(a.slice(0, 40)) === 0));
+  }
+  function splitOpts(L) {
+    var q = [], o = [];
     for (var i = 0; i < L.length; i++) {
       var m = MOPT.exec(L[i]);
       if (m && m[1].toLowerCase().charCodeAt(0) - 97 === o.length) o.push(m[2].trim());
       else if (o.length) o[o.length - 1] += " " + L[i];
       else q.push(L[i]);
     }
-    if (o.length < 2 || !q.length) return null;
-    var B = htmlLines(a), ks = [], rest = [];
+    return { q: q, o: o };
+  }
+  /* zadná strana → { ks, w } podľa možností o (text bez HTML); skip = riadky, ktoré sa len opakujú z prednej strany */
+  function keyFrom(a, o, skip) {
+    var B = htmlLines(markOk(a)), marked = B.some(function (ln) { return OKM.test(ln) || BADM.test(ln); });
+    var ks = [], rest = [], per = {}, cur = -1, legacy = !marked;
+    skip = skip || {};
     B.forEach(function (ln) {
-      var m = /^[^\p{L}\d(]{0,4}(?:(?:správn\S*|odpove\S*|answer|correct|kľúč)\s*[:\-–]?\s*)?\(?([A-Ha-h](?:\s*[,;&]\s*[A-Ha-h])*)\s*[).:](?:\s|$)/iu.exec(ln);
-      if (m && !ks.length) { ks = letters(m[1]); return; }
-      if (!ks.length) { var t = ln.toLowerCase(), hit = o.map(function (x) { return x.toLowerCase(); }).indexOf(t.replace(/^[^\p{L}\d]+/u, "")); if (hit >= 0) { ks = [hit]; return; } }
-      rest.push(ln.replace(/^[💡ℹ️📌👉\s]+/u, ""));
+      var k = KEYW.exec(ln);
+      if (k && !ks.length) { ks = letters(k[1]); cur = -1; return; }
+      var m = LETL.exec(ln), idx = m ? m[1].toLowerCase().charCodeAt(0) - 97 : -1, txt = m ? unmark(m[2]) : "";
+      if (m && idx < o.length && (!txt || sameOpt(txt, o[idx]) || (marked && txt.length < 3))) {
+        if (marked) { if (OKM.test(ln) && ks.indexOf(idx) < 0) ks.push(idx); cur = idx; }
+        else if (legacy && !ks.length) { ks = [idx]; cur = -1; }
+        return;
+      }
+      var hit = -1, u = unmark(ln.replace(/^[^\p{L}\d]+/u, ""));
+      o.forEach(function (x, i) { if (hit < 0 && sameOpt(u, x)) hit = i; });
+      if (hit >= 0) {
+        if (marked ? OKM.test(ln) : !ks.length) { if (ks.indexOf(hit) < 0) ks.push(hit); }
+        if (marked) cur = hit;
+        return;
+      }
+      if (skip[optKey(ln)]) return;
+      var t = ln.replace(/^[💡ℹ️📌👉\s]+/u, "");
+      if (cur >= 0) (per[cur] || (per[cur] = [])).push(t); else rest.push(t);
     });
-    ks = ks.filter(function (k) { return k < o.length; });
-    if (!ks.length) return null;
-    return { o: o.map(textHtml), k: ks[0], ks: ks, w: rest.map(textHtml).join("<br>"),
+    ks = ks.filter(function (k, i, s) { return k >= 0 && k < o.length && s.indexOf(k) === i; });
+    /* vysvetlenia pri jednotlivých možnostiach: najprv pri správnej, potom „Ostatné možnosti“ */
+    var w = rest.map(textHtml), other = [];
+    ks.forEach(function (k) { if (per[k]) w = w.concat(per[k].map(textHtml)); });
+    o.forEach(function (x, i) { if (ks.indexOf(i) < 0 && per[i]) other.push("• <i>" + textHtml(x) + "</i> – " + per[i].map(textHtml).join(" ")); });
+    if (other.length) w.push((w.length ? "<br>" : "") + "<b>Ostatné možnosti:</b>", other.join("<br>"));
+    return { ks: ks, w: w.join("<br>") };
+  }
+  function toMcq(f, a) {
+    if (!/[A-Ha-h]\s*[).:]/.test(plain(f))) return null;
+    var L = htmlLines(f), s = splitOpts(L), q = s.q, o = s.o;
+    if (o.length < 2 || !q.length) return null;
+    var skip = {}; L.forEach(function (x) { skip[optKey(x)] = 1; });
+    var r = keyFrom(a, o, skip);
+    /* bez kľúča: len ak zadná strana nič nehovorí (inak ostane obyčajná karta s odpoveďou) */
+    if (!r.ks.length && (plain(a) || /<img|<audio/i.test(a || ""))) return null;
+    return { o: o.map(textHtml), k: r.ks.length ? r.ks[0] : -1, ks: r.ks, w: r.w,
       q: textHtml(q.join("\n").replace(/^[^\p{L}\d]+/u, "").replace(QNUM, "")) };
+  }
+  /* Anki s poľami testu (Otázka / Možnosti alebo A, B, C… / Riešenie alebo Správna / Vysvetlenie): rovno z polí,
+     bez šablóny (tá často pridá tému, číslo a pod.) */
+  var FQ = /^(otázka|otazka|question|q|front|predná strana|zadanie|text)$/i, FO = /^(možnosti|moznosti|options|choices|answers|odpovede|ponuky)$/i;
+  var FO1 = /^(?:možnosť|moznost|option|choice|answer|odpoveď|odpoved|opt)?\s*\(?([a-h]|[1-8])\)?$/i;
+  var FK = /^(správn\w*|spravn\w*|riešenie|riesenie|correct\w*|answer key|key|kľúč|kluc|solution|right)/i, FW = /^(vysvetl\w*|explanation|zdôvod\w*|zdovod\w*|why|back extra|extra|pozn\w*|komentár|komentar|notes?)$/i;
+  function mcqFromFields(names, F) {
+    var qn = names.filter(function (n) { return FQ.test(n.trim()); })[0], on = names.filter(function (n) { return FO.test(n.trim()); })[0];
+    var one = names.filter(function (n) { return FO1.test(n.trim()) && plain(F[n]); });
+    var kn = names.filter(function (n) { return FK.test(n.trim()); })[0], wn = names.filter(function (n) { return FW.test(n.trim()); })[0];
+    if (!qn || !plain(F[qn]) || (!on && one.length < 2)) return null;
+    var o;
+    if (on) {
+      var L = htmlLines(F[on]), s = splitOpts(L);
+      o = s.o.length >= 2 ? s.o : L.length >= 2 && L.length <= 8 ? L : [];
+    } else o = one.map(function (n) { return plain(F[n]); });
+    o = o.map(function (x) { return unmark(x); });
+    if (o.length < 2) return null;
+    var ks = [], kv = kn ? F[kn] : "", kp = plain(kv);
+    if (kp && /^\(?[A-Ha-h](\s*[,;&\s]\s*[A-Ha-h])*\)?\.?$/.test(kp)) ks = letters(kp);
+    else if (kp && /^\d(\s*[,;\s]\s*\d)*$/.test(kp)) ks = kp.split(/[,;\s]+/).map(function (x) { return +x - 1; });
+    else if (kp) ks = keyFrom(kv, o).ks;
+    ks = ks.filter(function (k, i, a) { return k >= 0 && k < o.length && a.indexOf(k) === i; });
+    return { q: sanitize(F[qn]).replace(/^(\s|<br\s*\/?>)+/i, ""), o: o.map(textHtml), k: ks.length ? ks[0] : -1, ks: ks, w: wn ? sanitize(F[wn]) : "" };
   }
   function deckOf(name, built, extra) {
     var d = { id: newId("d"), name: name || "Balík", ch: built.ch, c: built.c };
     for (var k in extra || {}) d[k] = extra[k];
     return d;
+  }
+
+  /* ── test ABCD: kľúč z iných balíkov, otázka–odpoveď → test ─────────── */
+  function fold(s) { return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
+  /* poznámka za odpoveďou zo zdroja („K+ ⚠ sporné“) – nie je súčasť odpovede */
+  var NOTE = /\s*⚠️?\s*(.*)$/;
+  /* kľúče na porovnanie: bez diakritiky, medzier a interpunkcie („kompenzačno- adaptačné“ = „kompenzačno-adaptačné“) */
+  function optKey(h) { return fold(unmark(plain(h).replace(NOTE, ""))).replace(/[^\p{L}\d%+]+/gu, ""); }
+  /* otázka bez poznámok v zátvorkách („psychogénna (v zadaní preklep …) bolesť“) */
+  function qKey(h) { return fold(plain(h).replace(/^[^\p{L}\d]+/u, "").replace(QNUM, "").replace(/\([^)]*\)/g, "")).replace(/[^\p{L}\d%+]+/gu, ""); }
+  function optLoose(h) { return fold(unmark(plain(h).replace(NOTE, "")).replace(/\([^)]*\)/g, "")).replace(/[^\p{L}\d%+]+/gu, ""); }
+  var ALLOPT = /^(vsetk|oboma|obidv|obe\s)|pod a aj|a aj (pod )?b\b/;
+  /* index možnosti v opts, ktorá znamená to isté ako odpoveď ans: presne → bez zátvoriek → jednoznačný začiatok →
+     „všetky uvedené“ = „oboma … pod a aj b“; -1 = nič isté */
+  function findOpt(opts, ans) {
+    var k = optKey(ans), i = opts.map(optKey).indexOf(k);
+    if (k && i >= 0) return i;
+    var l = optLoose(ans), loose = opts.map(optLoose);
+    if (l.length >= 2) { i = loose.indexOf(l); if (i >= 0 && loose.lastIndexOf(l) === i) return i; }
+    var pre = loose.map(function (x, j) { return l.length >= 6 && x.length >= 6 && (x.indexOf(l) === 0 || l.indexOf(x) === 0) ? j : -1; }).filter(function (j) { return j >= 0; });
+    if (pre.length === 1) return pre[0];
+    if (ALLOPT.test(fold(plain(ans)))) {
+      var al = opts.map(function (o, j) { return ALLOPT.test(fold(plain(o))) ? j : -1; }).filter(function (j) { return j >= 0; });
+      if (al.length === 1) return al[0];
+    }
+    return -1;
+  }
+  function hasKey(c) { return !!(c.d && ((c.d.ks && c.d.ks.length) || c.d.k >= 0)); }
+  function keysOf(c) { return c.d.ks && c.d.ks.length ? c.d.ks : c.d.k >= 0 ? [c.d.k] : []; }
+  /* všetky testy (aj bez kľúča) podľa znenia otázky; živé odkazy, takže neskôr doplnený kľúč už index pozná */
+  function keyIndex(decks) {
+    var ix = {};
+    (decks || []).forEach(function (d) {
+      (d.c || []).forEach(function (c) { if ((c.it === "abc" && c.d && c.d.o) || abcAble(c)) { var k = qKey(c.f); if (k) (ix[k] || (ix[k] = [])).push(c); } });
+    });
+    return ix;
+  }
+  /* test bez kľúča ← rovnaká otázka inde: najprv s rovnakými možnosťami (poradie môže byť iné), potom aspoň so
+     správnou odpoveďou medzi mojimi možnosťami (napr. Quizlet „otázka → správna“); vráti počet doplnených */
+  function fillKeys(deck, ix) {
+    var n = 0;
+    deck.c.forEach(function (c) {
+      if (c.it !== "abc" || !c.d || !c.d.o || hasKey(c)) return;
+      var mine = c.d.o.map(optKey);
+      var src = (ix[qKey(c.f)] || []).filter(function (s) { return s !== c && (s.it === "abc" ? hasKey(s) : abcAble(s)); });
+      var same = function (s) { if (s.it !== "abc") return false; var t = s.d.o.map(optKey); return t.length === mine.length && mine.every(function (x) { return t.indexOf(x) >= 0; }); };
+      var rank = function (s) { return same(s) ? 0 : s.it !== "abc" ? 1 : s.d.gen ? 3 : 2; };
+      src.sort(function (a, b) { return rank(a) - rank(b); });
+      src.some(function (s) {
+        /* správne odpovede zdroja (test: označené možnosti, karta otázka–odpoveď: jej odpoveď) → moje možnosti */
+        var good = s.it === "abc" ? keysOf(s).map(function (k) { return s.d.o[k]; }) : [s.a];
+        var ks = good.map(function (x) { return findOpt(c.d.o, x); });
+        if (!ks.length || ks.some(function (k) { return k < 0; })) return false;
+        var note = s.it === "abc" ? "" : (NOTE.exec(plain(s.a)) || [])[1];
+        c.d.k = ks[0]; if (ks.length > 1) c.d.ks = ks; else delete c.d.ks;
+        if (!plain(c.d.w) && s.it === "abc" && s.d.w && (same(s) || !s.d.gen)) c.d.w = s.d.w;
+        if (!plain(c.d.w) && s.it !== "abc" && plain(s.m)) c.d.w = s.m;
+        if (note && String(c.d.w || "").indexOf("⚠") < 0) c.d.w = "⚠ " + textHtml(note) + (c.d.w ? "<br><br>" + c.d.w : "");
+        c.a = ks.map(function (k) { return c.d.o[k]; }).join("<br>");
+        if (!c.m && c.d.w) c.m = "<p>" + c.d.w + "</p>";
+        n++;
+        return true;
+      });
+    });
+    return n;
+  }
+
+  /* nesprávne možnosti pre kartu otázka → odpoveď:
+     1. tá istá otázka už je ako test (iný balík / iný súbor v tom istom importe) → jej možnosti a vysvetlenie
+     2. inak z odpovedí iných kariet balíka: rovnaký druh (číslo, %, jednotky, áno/nie), podobná dĺžka, príbuzná téma
+        otázky (spoločné slová), tá istá kapitola; plus opak správnej odpovede (zvyšuje ↔ znižuje, hyper ↔ hypo…) */
+  var STOP = /^(ktor|alebo|ktore|ktory|ktora|preto|tento|tieto|tymto|ktorom|vsetk|nasled|moze|mozu|byva|byvaj|spoje|charak|hlavn|najm|uvede|platí|plati|patri|nepat|tzv|teda|vtedy|potom|okrem|podla|ziadn|jedin|dochad)/;
+  function stems(h) {
+    var out = {};
+    fold(plain(h)).split(/[^\p{L}\d]+/u).forEach(function (w) { if (w.length >= 4 && !STOP.test(w)) out[w.slice(0, 5)] = 1; else if (/\d/.test(w)) out[w] = 1; });
+    return out;
+  }
+  function jac(a, b) {
+    var n = 0, u = 0, k;
+    for (k in a) { u++; if (b[k]) n++; }
+    for (k in b) if (!a[k]) u++;
+    return u ? n / u : 0;
+  }
+  var YESNO = [["áno", "nie"], ["správne", "nesprávne"], ["pravda", "nepravda"], ["platí", "neplatí"], ["yes", "no"], ["true", "false"]];
+  /* protiklady (kmene, ktoré sa dajú vymeniť bez zmeny koncovky) */
+  var FLIP = [["zvyšuj", "znižuj"], ["zvýšen", "znížen"], ["zvýši", "zníži"], ["zvyšov", "znižov"], ["vzostup", "pokles"], ["stúpa", "klesá"],
+    ["hyper", "hypo"], ["vyšš", "nižš"], ["väčš", "menš"], ["silnejš", "slabš"], ["zúžen", "rozšíren"], ["konstrikci", "dilatáci"],
+    ["konstrikčn", "dilatačn"], ["acidóz", "alkalóz"], ["pozitív", "negatív"], ["aktiváci", "inhibíci"], ["vždy", "nikdy"],
+    ["intracelulár", "extracelulár"], ["tachykard", "bradykard"], ["pravostrann", "ľavostrann"], ["proximál", "distál"], ["akútn", "chronick"]];
+  var TRIAD = [["zvyšuje sa", "znižuje sa", "nemení sa"], ["zvyšuje", "znižuje", "nemení"], ["zvýšená", "znížená", "nezmenená"],
+    ["zvýšený", "znížený", "nezmenený"], ["zvýšené", "znížené", "nezmenené"], ["zvýši sa", "zníži sa", "nezmení sa"], ["stúpa", "klesá", "nemení sa"]];
+  function flipText(t) {
+    var s = String(t), out = null;
+    FLIP.some(function (p) {
+      for (var j = 0; j < 2; j++) {
+        var re = new RegExp(p[j], "i"), m = re.exec(s);
+        if (m && !new RegExp(p[1 - j], "i").test(s)) {
+          var r = p[1 - j], w = m[0];
+          out = s.slice(0, m.index) + (w[0] !== w[0].toLowerCase() ? r[0].toUpperCase() + r.slice(1) : r) + s.slice(m.index + w.length);
+          return true;
+        }
+      }
+      return false;
+    });
+    var up = s[0] !== s[0].toLowerCase(), cap = function (x) { return up ? x[0].toUpperCase() + x.slice(1) : x; };
+    var V = "má|majú|môže|môžu|dochádza|vzniká|vznikajú|platí|ovplyvňuje|spôsobuje|vedie|patrí";
+    if (!out && /^(je|sú)(\s|$)/i.test(s)) out = cap("nie " + s[0].toLowerCase() + s.slice(1));
+    else if (!out && /^nie (je|sú)(\s|$)/i.test(s)) out = cap(s.slice(4));
+    else if (!out && new RegExp("^(" + V + ")(\\s|$)", "i").test(s)) out = cap("ne" + s[0].toLowerCase() + s.slice(1));
+    else if (!out && new RegExp("^ne(" + V + ")(\\s|$)", "i").test(s)) out = cap(s.slice(2));
+    return out;
+  }
+  function triad(t) {
+    var f = fold(t).trim(), out = [];
+    TRIAD.forEach(function (g) { var i = g.map(fold).indexOf(f); if (i >= 0) g.forEach(function (x, j) { if (j !== i) out.push(t[0] !== t[0].toLowerCase() ? x[0].toUpperCase() + x.slice(1) : x); }); });
+    return out;
+  }
+  var NUM = /^[~≈<>≤≥]?\s*\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(%|[\p{L}/·0-9]{0,12})$/u;
+  function numVariants(t) {
+    var m = /(\d+(?:[.,]\d+)?)/.exec(t); if (!m) return [];
+    var x = parseFloat(m[1].replace(",", ".")), dec = (m[1].split(/[.,]/)[1] || "").length, comma = m[1].indexOf(",") >= 0;
+    return [0.5, 2, 1.5, 0.25, 3].map(function (f) {
+      var v = x * f; v = dec ? v.toFixed(dec) : String(Math.max(1, Math.round(v)));
+      if (comma) v = v.replace(".", ",");
+      return t.slice(0, m.index) + v + t.slice(m.index + m[1].length);
+    }).filter(function (v) { return v !== t; });
+  }
+  function kindOfAns(t) {
+    var f = fold(t).replace(/[.!]+$/, "").trim();
+    if (YESNO.some(function (p) { return p.some(function (x) { return fold(x) === f; }); })) return "yn";
+    if (NUM.test(t.trim())) return /%/.test(t) ? "pct" : "num";
+    return t.split(/\s+/).length <= 3 ? "short" : "text";
+  }
+  function hash32(s) { return hash(String(s)); }
+  /* vzhľad odpovede: koncovky prvého a posledného slova (slovenské pády), veľké písmeno, ión/vzorec, počet slov */
+  var CHEM = /^([A-Z][a-z]?\d*)+(\d?[+\-−]|\s*\d?[+\-−])$|^(H2O|CO2|O2|N2|NH3|NH4\+|HCO3\S*|Glc|ATP|ADP|pH|K\+|Na\+|Ca2\+|Cl-|Mg2\+)\b/;
+  function shape(t) {
+    var w = fold(t).split(/[^\p{L}\d+\-]+/u).filter(Boolean), last = w[w.length - 1] || "", first = w[0] || "";
+    return { e1: first.length > 3 ? first.slice(-2) : "", e2: last.length > 3 ? last.slice(-2) : "", up: t[0] !== t[0].toLowerCase(),
+      chem: CHEM.test(t.trim()), n: Math.min(8, w.length) };
+  }
+  function seeded(arr, seed) {   // stále rovnaké poradie pre tú istú kartu (opätovný import → rovnaké možnosti)
+    return arr.map(function (x, i) { return { x: x, h: hash32(seed + "\u0001" + i + "\u0001" + plain(x)) }; }).sort(function (a, b) { return a.h - b.h; }).map(function (y) { return y.x; });
+  }
+  /* karta otázka → odpoveď sa hodí na test, ak má krátku jednoznačnú odpoveď (nie zoznam, nie obrázok, nie doplňovačka) */
+  function abcAble(c) {
+    if (c.it || c.cz || c.zt || !c.a) return false;
+    var a = plain(c.a).replace(NOTE, "");
+    if (!a || a.length > 180 || /<img|<audio/i.test(c.a) || !plain(c.f)) return false;
+    return htmlLines(c.a).length <= 2;
+  }
+  /* deck → { conv, matched, gen, filled, keyless, able } ; convert = prerobiť aj karty otázka → odpoveď */
+  function abcify(deck, ix, convert) {
+    var st = { conv: 0, matched: 0, gen: 0, filled: fillKeys(deck, ix), keyless: 0, able: 0 };
+    var able = deck.c.filter(abcAble);
+    st.able = able.length;
+    if (convert && able.length) {
+      var pool = able.map(function (c) {
+        var a = plain(c.a).replace(NOTE, "").trim();
+        return { c: c, a: a, k: optKey(a), kind: kindOfAns(a), qs: stems(c.f), as: stems(a), sh: shape(a) };
+      });
+      pool.forEach(function (p) {
+        var c = p.c, note = (NOTE.exec(plain(c.a)) || [])[1] || "", o = null, k = 0, w = "", gen = false;
+        /* 1. tá istá otázka ako test inde (s kľúčom, ktorý súhlasí; alebo bez kľúča – moja odpoveď ho doplní) */
+        var same = (ix[qKey(c.f)] || []).filter(function (s) { return s.it === "abc" && s.d && !s.d.gen && findOpt(s.d.o, p.a) >= 0; });
+        same.sort(function (a, b) { return (hasKey(b) ? 1 : 0) - (hasKey(a) ? 1 : 0); });
+        same.some(function (s) {
+          var hit = findOpt(s.d.o, p.a), ks = keysOf(s);
+          if (ks.length && (ks.length > 1 || ks[0] !== hit)) return false;   // iná správna alebo viac správnych – nemiešať
+          o = s.d.o.slice(); k = hit; w = s.d.w || "";
+          return true;
+        });
+        if (o) { st.matched++; }
+        else {
+          /* 2. vlastné nesprávne možnosti */
+          var picks = [], seen = {}; seen[p.k] = 1;
+          var add = function (t) { var kk = optKey(t); if (!kk || seen[kk] || picks.length >= 3) return; seen[kk] = 1; picks.push(t); };
+          if (p.kind === "yn") {
+            var f = fold(p.a).replace(/[.!]+$/, "").trim();
+            YESNO.forEach(function (pair) { pair.forEach(function (x, j) { if (fold(x) === f) add(pair[1 - j].replace(/^./, function (ch) { return p.a[0] === p.a[0].toUpperCase() ? ch.toUpperCase() : ch; })); }); });
+          } else {
+            triad(p.a).forEach(add);
+            var fl = flipText(p.a); if (fl) add(fl);
+            var cand = pool.filter(function (x) { return x !== p && x.k && x.k !== p.k; }).map(function (x) {
+              var sim = jac(p.as, x.as);
+              if (sim > 0.75) return null;   // takmer rovnaká odpoveď – mohla by byť tiež správna
+              var la = Math.max(4, p.a.length), lb = Math.max(4, x.a.length);
+              var s = 2.2 * jac(p.qs, x.qs) + 0.8 * sim + 1.2 * (1 - Math.min(1, Math.abs(Math.log(la / lb)) / 1.6));
+              if (x.kind === p.kind) s += p.kind === "num" || p.kind === "pct" ? 3 : 0.6;
+              else if (p.kind === "num" || p.kind === "pct" || x.kind === "num" || x.kind === "pct" || x.kind === "yn") s -= 2.5;
+              if (x.c.c === c.c && c.c >= 0) s += 0.8;
+              /* rovnaký gramatický tvar (pád, číslo) a vzhľad – zapadne do tej istej vety otázky */
+              if (p.sh.e1 && p.sh.e1 === x.sh.e1) s += 0.6;
+              if (p.sh.e2 && p.sh.e2 === x.sh.e2) s += 0.4;
+              if (p.sh.up === x.sh.up) s += 0.3;
+              if (p.sh.chem !== x.sh.chem) s -= 1.5; else if (p.sh.chem) s += 2;
+              s -= 0.25 * Math.min(4, Math.abs(p.sh.n - x.sh.n));
+              /* rovnaký začiatok vety (časté pri „zvyšuje sa…“, „pri …“) pôsobí prirodzene */
+              if (fold(x.a).split(" ")[0] === fold(p.a).split(" ")[0]) s += 0.3;
+              return { t: x.a, s: s + (hash32(c.i + x.k) % 1000) / 20000 };
+            }).filter(Boolean).sort(function (a, b) { return b.s - a.s; });
+            /* rozmanitosť: nie dve skoro rovnaké nesprávne */
+            cand.forEach(function (x) {
+              if (picks.length >= 3) return;
+              var xs = stems(x.t);
+              if (picks.some(function (y) { return jac(stems(y), xs) > 0.7; })) return;
+              add(x.t);
+            });
+            if (picks.length < 3 && (p.kind === "num" || p.kind === "pct")) numVariants(p.a).forEach(add);
+          }
+          if (!picks.length) return;
+          o = seeded([p.a].concat(picks), c.i).map(textHtml);
+          k = o.indexOf(textHtml(p.a));
+          st.gen++; gen = true;
+        }
+        if (note && w.indexOf("⚠") < 0) w = "⚠ " + textHtml(note) + (w ? "<br><br>" + w : "");
+        if (plain(c.m) && !w) w = c.m;
+        c.it = "abc"; c.k = "i";
+        c.d = { o: o, k: k, w: w, fx: o.map(function (x, i) { return /^(všetk|ani jed|žiadn|neplatí ani|platí všetko|all of|none of)/i.test(plain(x)) ? i : -1; }).filter(function (i) { return i >= 0; }) };
+        if (gen) c.d.gen = 1;   // možnosti vymyslené appkou (v karte sa to ukáže)
+        c.a = o[k];
+        if (w) c.m = "<p>" + w + "</p>";
+        st.conv++;
+      });
+    }
+    deck.c.forEach(function (c) { if (c.it === "abc" && c.d && !hasKey(c)) st.keyless++; });
+    return st;
   }
 
   /* ── text ──────────────────────────────────────────────────────────── */
@@ -401,8 +702,8 @@
       if (cur && cur.o.length >= 2) {
         var ks = cur.ks.filter(function (k, i, a) { return k < cur.o.length && a.indexOf(k) === i; });
         if (!ks.length) missing++;
-        rows.push({ f: textHtml(cur.q.join("\n").replace(QNUM, "")), path: path.slice(), mcq: ks.length ? { o: cur.o.map(textHtml), k: ks[0], ks: ks, w: textHtml(cur.w.join("\n")) } : null,
-          a: ks.length ? "" : "<ol type=a>" + cur.o.map(function (o) { return "<li>" + esc(o) + "</li>"; }).join("") + "</ol>" });
+        rows.push({ f: textHtml(cur.q.join("\n").replace(QNUM, "")), path: path.slice(), a: "",
+          mcq: { o: cur.o.map(textHtml), k: ks.length ? ks[0] : -1, ks: ks, w: textHtml(cur.w.join("\n")) } });
       }
       cur = null; inExpl = false;
     }
@@ -428,7 +729,7 @@
       cur = { q: [ln], o: [], ks: [], w: [] }; gap = false;
     });
     flush();
-    return { rows: rows, warn: missing ? [missing + " otázok nemá označenú správnu odpoveď – budú ako obyčajné karty (doplníš v úprave)"] : [] };
+    return { rows: rows, warn: [] };
   }
   function parsePrefixed(lines) {
     var rows = [], path = [], cur = null, part = "";
@@ -589,8 +890,7 @@
           else { var t = plain(o.corr).toLowerCase(); o.opts.forEach(function (x, i) { if (plain(x).toLowerCase() === t) ks.push(i); }); }
         }
         ks = ks.filter(function (k) { return k >= 0 && k < o.opts.length; });
-        if (ks.length) row.mcq = { o: o.opts, k: ks[0], ks: ks, w: o.w };
-        else { row.a = (row.a ? row.a + "<br>" : "") + "<ol type=a>" + o.opts.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ol>"; }
+        row.mcq = { o: o.opts, k: ks.length ? ks[0] : -1, ks: ks, w: o.w };   // bez kľúča: doplní sa z iného balíka alebo pri učení
       }
       out.push(row);
     });
@@ -601,8 +901,29 @@
     return { kind: "decks", decks: [deckOf(T.name, built)], table: T };
   }
 
+  /* Quizlet a pod.: vlastný oddeľovač kariet („###“, „;;“, „;“…) namiesto nového riadka, pojem a význam oddelené
+     tabulátorom alebo čiarkou → riadky tabuľky (nový riadok v bunke ostane súčasťou textu) */
+  function customRows(text) {
+    var nl = (text.match(/\n/g) || []).length;
+    var seps = ["###", "|||", ";;;", ";;", "~~~", "~~", "%%%", "$$$", "@@@", "&&&", "##", "||", ";"];
+    for (var i = 0; i < seps.length; i++) {
+      var parts = text.split(seps[i]).filter(function (p) { return p.trim(); });
+      if (parts.length < 3 || parts.length < (nl + 1) * 2) continue;
+      var cs = ["\t", " - ", " – ", ","].filter(function (c) { return parts.filter(function (p) { return p.indexOf(c) > 0; }).length >= parts.length * 0.8; })[0];
+      if (!cs) continue;
+      return { sep: seps[i], rows: parts.map(function (p) { var j = p.indexOf(cs); return j < 0 ? [p.trim()] : [p.slice(0, j).trim(), p.slice(j + cs.length).trim()]; }) };
+    }
+    return null;
+  }
   function parseText(name, text) {
     text = text.replace(/\r\n?/g, "\n");
+    var cr = !/^#[a-z ]+:/i.test(text) && customRows(text.trim());
+    if (cr) {
+      var T0 = { name: baseName(name), rows: cr.rows, header: false, sep: cr.sep, html: false };
+      T0.roles = guessRoles(cr.rows, false);
+      var p0 = fromTable(T0); p0.kind = "table"; p0.fmt = "Quizlet / tabuľka (karty oddelené „" + cr.sep + "“)";
+      return p0;
+    }
     var lines = text.split("\n"), hdr = {};
     /* hlavičky exportu Anki: #separator:tab, #html:true, #tags column:3, #deck column:4, #columns:… */
     while (lines.length && /^#[a-z ]+:/i.test(lines[0])) {
@@ -861,7 +1182,10 @@
       if (!plain(f) && !/<img|<audio/i.test(f)) return;
       var card = { i: id, k: isCloze ? "z" : kindOf(f), f: f, a: a, path: path, tg: String(n.tags || "").trim().split(/\s+/).filter(Boolean) };
       if (isCloze) { card.cz = 1; if (more) card.m = more; }
-      else { var mq = toMcq(f, a); if (mq) { card.k = "i"; card.it = "abc"; card.f = mq.q; card.a = mq.ks.map(function (k) { return mq.o[k]; }).join("<br>"); card.d = { o: mq.o, k: mq.k, w: mq.w, fx: [] }; if (mq.ks.length > 1) card.d.ks = mq.ks; } }
+      else {
+        var mq = mcqFromFields(m.flds, F) || toMcq(f, a);
+        if (mq) { card.k = "i"; card.it = "abc"; card.f = mq.q; card.a = mq.ks.map(function (k) { return mq.o[k]; }).join("<br>"); card.d = { o: mq.o, k: mq.k, w: mq.w, fx: [] }; if (mq.ks.length > 1) card.d.ks = mq.ks; if (mq.w) card.m = "<p>" + mq.w + "</p>"; }
+      }
       rows.push(card);
       ids[id] = 1;
       var r = ankiRec(c, crtDay);
@@ -1044,9 +1368,9 @@
   }
   function cardText(c) {   // test → otázka s možnosťami, správna a vysvetlenie na zadnej strane
     if (c.it === "abc" && c.d) {
-      var ks = c.d.ks || [c.d.k];
+      var ks = keysOf(c);
       return { f: c.f + "<br><br>" + c.d.o.map(function (o, i) { return "<b>" + String.fromCharCode(65 + i) + ")</b> " + o; }).join("<br>"),
-        a: ks.map(function (k) { return "<b>" + String.fromCharCode(65 + k) + ")</b> " + c.d.o[k]; }).join("<br>") + (c.d.w ? "<br><br>" + c.d.w : "") };
+        a: (ks.length ? ks.map(function (k) { return "<b>" + String.fromCharCode(65 + k) + ")</b> " + c.d.o[k]; }).join("<br>") : "(správna odpoveď chýba)") + (c.d.w ? "<br><br>" + c.d.w : "") };
     }
     return { f: c.f, a: (c.a || "") + (c.m ? "<br>" + c.m : "") };
   }
@@ -1081,6 +1405,7 @@
     exportFlows: exportFlows, exportAnkiTxt: exportAnkiTxt, exportCsv: exportCsv, exportBook: exportBook,
     sanitize: sanitize, plain: plain, esc: esc, textHtml: textHtml, cloze: cloze, clozeNums: clozeNums, hasCloze: hasCloze,
     kindOf: kindOf, idOf: idOf, newId: newId, chPath: chPath, buildCards: buildCards,
+    keyIndex: keyIndex, fillKeys: fillKeys, abcify: abcify, abcAble: abcAble, hasKey: hasKey, keysOf: keysOf,
     _sqlite: sqlite, _unzip: unzip, _zip: zip   // pre skúšky
   };
 })(window);

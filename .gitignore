@@ -1,0 +1,5 @@
+priklady/
+.claude/
+*.apkg
+*.colpkg
+*.flows
