@@ -3,3 +3,7 @@ priklady/
 *.apkg
 *.colpkg
 *.flows
+
+# podklady na spracovanie (cudzie testy, fotografie) – nikdy do verejného repozitára
+na spracovanie/
+spracovan*/

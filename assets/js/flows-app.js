@@ -309,33 +309,45 @@
         '<span class="i">' + SVG(ICON[g]) + "</span><b>" + NAME[g] + "</b><small>" + esc(lab[g] || "") + "</small></button>";
     }).join("") + '<button type="button" class="kt-more" data-more aria-label="Viac">' + SVG('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>') + "</button></aside>";
   }
+  /* viac správnych: d.ks > 1, alebo d.mc = správnych môže byť 0 až všetky (vždy sa vyhodnocuje tlačidlom).
+     Test bez kľúča sa správa ako 0 až všetky: označíš, čo považuješ za správne (aj nič), a vyhodnotíš tlačidlom –
+     inak by otázka, kde neplatí ani jedna možnosť, nemala ako skončiť. */
+  function noKeyD(d) { return !d.mc && !(d.ks && d.ks.length) && !(d.k >= 0); }
+  function anyN(d) { return !!(d.mc || noKeyD(d)); }
+  function isMulti(d) { return !!(anyN(d) || (d.ks && d.ks.length > 1)); }
   function abcHtml(it) {
-    var c = it.c, d = c.d, multi = d.ks && d.ks.length > 1, st = it.st;
+    var c = it.c, d = c.d, multi = isMulti(d), st = it.st;
     if (!st) {
       var fx = d.fx || [], idx = d.o.map(function (x, i) { return i; }).filter(function (i) { return fx.indexOf(i) < 0; });
       for (var i = idx.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
       st = it.st = { o: idx.concat(fx), p: [], done: false };
     }
-    var good = IO.keysOf(c), nokey = !good.length;
+    var good = IO.keysOf(c), nokey = !IO.hasKey(c);
     var h = '<div class="kt-abc' + (st.done ? " done" : "") + (nokey ? " nokey" : "") + (d.o.join("").length > 360 ? " tight" : "") + '">' + st.o.map(function (n, j) {
       var cls = "kt-op";
       if (st.p.indexOf(n) >= 0) cls += " pick";
-      if (st.done && !nokey) { if (good.indexOf(n) >= 0) cls += " ok"; else if (st.p.indexOf(n) >= 0) cls += " bad"; }
+      if (st.done && !nokey) { if (good.indexOf(n) >= 0) cls += " ok" + (d.mc && st.p.indexOf(n) < 0 ? " miss" : ""); else if (st.p.indexOf(n) >= 0) cls += " bad"; }
       return '<button type="button" class="' + cls + '" data-o="' + n + '"><i>' + String.fromCharCode(65 + j) + "</i><span>" + mediaize(d.o[n]) + "</span></button>";
     }).join("") + "</div>";
-    if (multi && !st.done) h += '<button type="button" class="kt-btn pri kt-chk" data-check>Vyhodnotiť' + (st.p.length ? " (" + st.p.length + ")" : "") + "</button>";
-    if (multi && !st.done) h = '<p class="kt-hint2">Viac správnych odpovedí</p>' + h;
-    if (nokey && !st.done) h = '<p class="kt-hint2">Správna odpoveď v zdroji chýba – vyber a potom ju môžeš uložiť</p>' + h;
+    if (multi && !st.done) h += '<button type="button" class="kt-btn pri kt-chk" data-check>Vyhodnotiť' + (st.p.length ? " (" + st.p.length + ")" : anyN(d) ? " – žiadna nie je správna" : "") + "</button>";
+    if (multi && !st.done && !nokey) h = '<p class="kt-hint2">' + (d.mc ? "Správnych môže byť 0 až " + d.o.length + " – označ všetky správne" : "Viac správnych odpovedí") + "</p>" + h;
+    if (nokey && !st.done) h = '<p class="kt-hint2">Správna odpoveď v zdroji chýba – označ, čo platí (0 až ' + d.o.length + '), vyhodnoť a potom to môžeš uložiť</p>' + h;
     return h;
   }
   function answerHtml(it) {
     var c = it.c, h = "";
     if (c.it === "abc" && c.d) {
       var w = c.d.w || "", st = it.st;
-      if (!IO.hasKey(c) && st && st.done && st.p.length) {
-        var L = String.fromCharCode(65 + st.o.indexOf(st.p[0]));
+      if (!IO.hasKey(c) && st && st.done) {
+        var L = st.p.map(function (n) { return String.fromCharCode(65 + st.o.indexOf(n)); }).sort();
         h += '<div class="kt-nokey"><p>Túto otázku zdroj nemá vyriešenú. Ohodnoť sa sám, alebo ulož svoju voľbu ako správnu.</p>' +
-          '<button type="button" class="kt-btn pri" data-setkey="' + st.p[0] + '">✓ „' + L + "“ je správna – uložiť</button></div>";
+          '<button type="button" class="kt-btn pri" data-setkey="' + st.p.join(",") + '">✓ ' +
+          (L.length ? (L.length > 1 ? "Správne sú „" + L.join(", ") + "“" : "„" + L[0] + "“ je správna") : "Žiadna nie je správna") + " – uložiť</button></div>";
+      }
+      if (c.d.mc && st && st.done) {
+        var g0 = IO.keysOf(c), ok0 = st.p.length === g0.length && st.p.every(function (x) { return g0.indexOf(x) >= 0; });
+        h += '<p class="kt-mcres ' + (ok0 ? "ok" : "no") + '">' + (ok0 ? "✓ Správne" : "✗ Nesprávne") + " · " +
+          (g0.length ? "správne: " + g0.map(function (k) { return String.fromCharCode(65 + st.o.indexOf(k)); }).sort().join(", ") : "žiadna z možností nie je správna") + "</p>";
       }
       if (c.d.gen && (!st || st.done)) h += '<p class="kt-gen">Nesprávne možnosti vybrala appka z iných odpovedí balíka.</p>';
       return h + (w ? '<div class="kt-d kt-w">' + mediaize(w) + "</div>" : "");
@@ -446,14 +458,14 @@
   }
   function abcPick(i, n) {
     var it = items[i], d = it.c.d, st = it.st; if (!st || st.done) return;
-    var multi = d.ks && d.ks.length > 1;
+    var multi = isMulti(d);
     if (multi) { var k = st.p.indexOf(n); if (k >= 0) st.p.splice(k, 1); else st.p.push(n); rerender(i); return; }
     st.p = [n]; abcDone(i);
   }
   function abcDone(i) {
     var it = items[i], d = it.c.d, st = it.st, good = IO.keysOf(it.c);
     st.done = true;
-    if (!good.length) { it.open = true; rerender(i); return; }   // bez kľúča: hodnotí sa ručne
+    if (!good.length && !d.mc) { it.open = true; rerender(i); return; }   // bez kľúča: hodnotí sa ručne
     var ok = st.p.length === good.length && st.p.every(function (x) { return good.indexOf(x) >= 0; });
     it.open = true;
     rerender(i);
@@ -461,15 +473,17 @@
     else mark(i, it.g, true);   // len prekreslí pás
   }
   /* test bez kľúča: zvolená možnosť sa uloží ako správna (a rovnaká otázka v ostatných balíkoch sa doplní tiež) */
-  async function setKey(i, n) {
+  async function setKey(i, ns) {
     var it = items[i], c = it.c, d = it.d;
-    c.d.k = n; delete c.d.ks; c.a = c.d.o[n];
+    /* uloží sa ako 0 až všetky (tak sa otázka aj vyhodnocovala) – platí aj pre „žiadna nie je správna“ */
+    c.d.mc = 1; c.d.ks = ns.slice(); c.d.k = ns.length ? ns[0] : -1;
+    c.a = ns.length ? ns.map(function (n) { return c.d.o[n]; }).join("; ") : "Žiadna z možností nie je správna";
     d.mod = Date.now();
     await DB.saveDeck(d);
     var more = await fillLibrary();
-    it.st.done = false; it.st.p = [n];
+    it.st.done = false; it.st.p = ns.slice();
     abcDone(i);
-    toast("Uložené ako správna" + (more ? " · doplnené aj v " + more + " " + plural(more, "ďalšej karte", "ďalších kartách", "ďalších kartách") : ""));
+    toast("Uložené" + (more ? " · doplnené aj v " + more + " " + plural(more, "ďalšej karte", "ďalších kartách", "ďalších kartách") : ""));
   }
   /* testy bez kľúča vo všetkých balíkoch ← rovnaké otázky s kľúčom inde; vráti počet doplnených */
   async function fillLibrary() {
@@ -536,7 +550,7 @@
     if (t.closest("[data-more]")) { cardMenu(i); return; }
     if ((b = t.closest("[data-o]"))) { abcPick(i, +b.dataset.o); return; }
     if (t.closest("[data-check]")) { abcDone(i); return; }
-    if ((b = t.closest("[data-setkey]"))) { setKey(i, +b.dataset.setkey); return; }
+    if ((b = t.closest("[data-setkey]"))) { setKey(i, b.dataset.setkey ? b.dataset.setkey.split(",").map(Number) : []); return; }
     if (t.closest("[data-where]")) { var it = items[i]; solo(it.d, chOfCard(it.d, it.c) >= 0 ? chOfCard(it.d, it.c) : -2); saveSet(); restart(); toast("Len: " + it.d.name); return; }
     if (t.closest("a,audio,video,details,summary,button,input,label,select,textarea")) return;
     if (t.closest("img") && items[i].open) { zoom(t.closest("img")); return; }
@@ -695,7 +709,7 @@
     else if (k === " " || k === "Enter") {
       e.preventDefault();
       var it = items[cur];
-      if (it && !it.end && it.c.it === "abc" && it.st && !it.st.done && it.st.p.length) abcDone(cur); else reveal(cur);
+      if (it && !it.end && it.c.it === "abc" && it.st && !it.st.done && (it.st.p.length || (anyN(it.c.d) && !it.open))) abcDone(cur); else reveal(cur);
     }
     else if (/^[1-4]$/.test(k)) {
       var x = items[cur];
@@ -1009,6 +1023,7 @@
         var dd = draft.d || (c && c.d && c.d.o ? c.d : { o: ["", "", "", ""], k: -1, ks: [], w: "" }), ks = dd.ks || [dd.k];
         h += "<label>Otázka</label>" + edHtml("f", v("f"), "Znenie otázky") + '<label>Možnosti <small>(zaškrtni správne – môže ich byť viac)</small></label><div class="fl-opts" data-opts>' +
           dd.o.map(function (o, i) { return optRow(o, ks.indexOf(i) >= 0); }).join("") + '</div><button type="button" class="kt-btn" data-addopt>＋ Možnosť</button>' +
+          '<label class="fl-mc"><input type="checkbox" data-mc' + ((draft.mc != null ? draft.mc : dd.mc) ? " checked" : "") + '> Správnych môže byť 0 až všetky (vždy vyhodnotiť tlačidlom, aj „žiadna“)</label>' +
           "<label>Vysvetlenie (nepovinné)</label>" + edHtml("w", draft.w != null ? draft.w : dd.w || "", "Prečo je to tak");
       }
       if (type === "z") h += '<label>Text <small>– označ slovo a stlač „[…] Skryť“ (každé skrytie = vlastná karta; „K tej istej“ = skryje sa spolu s predošlým)</small></label>' +
@@ -1043,6 +1058,7 @@
         opts.forEach(function (r) { if (r.querySelector("input").checked) ks.push(o.length); o.push(edVal(r.querySelector(".fl-ed"))); });
         draft.d = { o: o, k: ks[0] || 0, ks: ks };
       }
+      var mcb = b.querySelector("[data-mc]"); if (mcb) draft.mc = mcb.checked;
       var chs = b.querySelector("[data-ch]"); if (chs) ci = +chs.value;
     }
     function clozeWrap(b, same) {
@@ -1083,10 +1099,10 @@
         var opts = [], ks = [];
         b.querySelectorAll(".fl-opt").forEach(function (r) { var v = edVal(r.querySelector(".fl-ed")); if (!v) return; if (r.querySelector("input").checked) ks.push(opts.length); opts.push(v); });
         if (!draft.f || opts.length < 2) { toast("Treba otázku a aspoň 2 možnosti"); return; }
-        if (!ks.length) { toast("Zaškrtni správnu možnosť"); return; }
+        if (!ks.length && !draft.mc) { toast("Zaškrtni správnu možnosť (alebo zapni „0 až všetky“)"); return; }
         var w = edVal(b.querySelector('[data-k="w"]'));
         var dd = { o: opts, k: ks[0], w: w, fx: opts.map(function (x, i) { return /^(všetk|ani jed|žiadn)/i.test(plain(x)) ? i : -1; }).filter(function (i) { return i >= 0; }) };
-        if (ks.length > 1) dd.ks = ks;
+        if (draft.mc) { dd.mc = 1; dd.ks = ks; dd.k = ks.length ? ks[0] : -1; } else if (ks.length > 1) dd.ks = ks;
         out.push(Object.assign({}, base, { i: c && c.it === "abc" ? c.i : "u" + IO.idOf(draft.f + Date.now()), k: "i", it: "abc", f: draft.f, d: dd,
           a: ks.map(function (k) { return opts[k]; }).join("<br>"), m: w ? "<p>" + w + "</p>" : undefined }));
       } else {

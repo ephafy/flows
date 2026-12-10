@@ -485,8 +485,9 @@
     }
     return -1;
   }
-  function hasKey(c) { return !!(c.d && ((c.d.ks && c.d.ks.length) || c.d.k >= 0)); }
-  function keysOf(c) { return c.d.ks && c.d.ks.length ? c.d.ks : c.d.k >= 0 ? [c.d.k] : []; }
+  /* d.mc = test s ľubovoľným počtom správnych (0 až všetky): kľúč je vždy d.ks, aj prázdny („žiadna nie je správna“) */
+  function hasKey(c) { return !!(c.d && (c.d.mc || (c.d.ks && c.d.ks.length) || c.d.k >= 0)); }
+  function keysOf(c) { return c.d.mc ? (c.d.ks || []).slice() : c.d.ks && c.d.ks.length ? c.d.ks : c.d.k >= 0 ? [c.d.k] : []; }
   /* všetky testy (aj bez kľúča) podľa znenia otázky; živé odkazy, takže neskôr doplnený kľúč už index pozná */
   function keyIndex(decks) {
     var ix = {};
@@ -510,9 +511,11 @@
         /* správne odpovede zdroja (test: označené možnosti, karta otázka–odpoveď: jej odpoveď) → moje možnosti */
         var good = s.it === "abc" ? keysOf(s).map(function (k) { return s.d.o[k]; }) : [s.a];
         var ks = good.map(function (x) { return findOpt(c.d.o, x); });
-        if (!ks.length || ks.some(function (k) { return k < 0; })) return false;
+        var mc = s.it === "abc" && s.d.mc;   // test 0–všetky správne: len z tej istej otázky s rovnakými možnosťami
+        if (mc ? !same(s) || ks.some(function (k) { return k < 0; }) : !ks.length || ks.some(function (k) { return k < 0; })) return false;
         var note = s.it === "abc" ? "" : (NOTE.exec(plain(s.a)) || [])[1];
-        c.d.k = ks[0]; if (ks.length > 1) c.d.ks = ks; else delete c.d.ks;
+        c.d.k = ks.length ? ks[0] : -1;
+        if (mc) { c.d.mc = 1; c.d.ks = ks; } else if (ks.length > 1) c.d.ks = ks; else delete c.d.ks;
         if (!plain(c.d.w) && s.it === "abc" && s.d.w && (same(s) || !s.d.gen)) c.d.w = s.d.w;
         if (!plain(c.d.w) && s.it !== "abc" && plain(s.m)) c.d.w = s.m;
         if (note && String(c.d.w || "").indexOf("⚠") < 0) c.d.w = "⚠ " + textHtml(note) + (c.d.w ? "<br><br>" + c.d.w : "");
@@ -1370,7 +1373,7 @@
     if (c.it === "abc" && c.d) {
       var ks = keysOf(c);
       return { f: c.f + "<br><br>" + c.d.o.map(function (o, i) { return "<b>" + String.fromCharCode(65 + i) + ")</b> " + o; }).join("<br>"),
-        a: (ks.length ? ks.map(function (k) { return "<b>" + String.fromCharCode(65 + k) + ")</b> " + c.d.o[k]; }).join("<br>") : "(správna odpoveď chýba)") + (c.d.w ? "<br><br>" + c.d.w : "") };
+        a: (ks.length ? ks.map(function (k) { return "<b>" + String.fromCharCode(65 + k) + ")</b> " + c.d.o[k]; }).join("<br>") : c.d.mc ? "(žiadna z možností nie je správna)" : "(správna odpoveď chýba)") + (c.d.w ? "<br><br>" + c.d.w : "") };
     }
     return { f: c.f, a: (c.a || "") + (c.m ? "<br>" + c.m : "") };
   }

@@ -403,3 +403,10 @@ label.chk input{width:18px;height:18px;accent-color:var(--fl-acc2);flex:none}
 .fl-abcinfo ul{margin:6px 0 2px;padding-left:4px;list-style:none}
 .fl-abcinfo li{margin:3px 0;color:var(--fl-dim)}
 .fl-abcinfo .chk{margin-top:8px}
+/* test 0–všetky správne (d.mc): správna, ktorú si neoznačil · výsledok pod možnosťami · prepínač v editore */
+.done .kt-op.ok.miss{border-style:dashed;background:rgba(79,208,138,.1)}
+.kt-mcres{margin:0 0 10px;padding:8px 11px;border-radius:8px;font-size:calc(14.5px*var(--z));line-height:1.35;font-weight:600}
+.kt-mcres.ok{background:rgba(79,208,138,.18);border:1px solid rgba(79,208,138,.45)}
+.kt-mcres.no{background:rgba(255,107,107,.16);border:1px solid rgba(255,107,107,.45)}
+.fl-mc{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px}
+.fl-mc input{width:18px;height:18px}

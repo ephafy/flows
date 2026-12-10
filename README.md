@@ -95,9 +95,9 @@ Zámerne rovnaký dátový model ako Flows v knihách (KNIHY-CORE), aby sa knihy
 - **Postup** je ten istý záznam plánovača (`st, step, e, ivl, reps, lapses, last, due, s, d`) pod id karty a
   `days` = `{ n, r, ok }` ako `S.days` v knihách; export postupu z knihy sa dá rovno načítať.
 - Plánovač a pozadia kariet sú tie isté súbory (`karty-sm2.js`, `karty-fsrs.js`, `karty-art.js`), test a–d je typ `abc`
-  (`d: { o, k, w, fx }`, navyše `ks` pre viac správnych), kapitola má navyše `u` (nadradená kapitola).
+  (`d: { o, k, w, fx }`, navyše `ks` pre viac správnych a `mc: 1` = správnych 0 až všetky – vždy sa vyhodnocuje tlačidlom, prázdne `ks` = „žiadna nie je správna“; v editore karty prepínač „0 až všetky“), kapitola má navyše `u` (nadradená kapitola).
 - Navyše oproti knihám: `cz` (doplňovačka – odpoveď nahradí otázku), `zt`/`zg` (zdroj a skupina doplňovačky z editora),
-  `tg` (štítky), `sus` v zázname postupu (pozastavená), v teste `d.k = -1` (kľúč chýba) a `d.gen` (nesprávne možnosti
+  `tg` (štítky), `sus` v zázname postupu (pozastavená), v teste `d.k = -1` (kľúč chýba – otázka sa správa ako 0 až všetky: vyhodnotí sa tlačidlom aj bez označenia a voľba, aj „žiadna“, sa dá uložiť ako kľúč) a `d.gen` (nesprávne možnosti
   vybrala appka).
 
 Interaktívne karty kníh (`zor`, `pri`, `roz`, `dop`, `num`, `obr`, reakcie) sa tu zatiaľ ukazujú ako otázka–odpoveď (`f`/`a`/`m`).
