@@ -31,9 +31,37 @@ const MIME = {
   ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".apkg": "application/octet-stream", ".flows": "application/octet-stream"
 };
 
+/* Prenos údajov z file:// na localhost (assets/js/flows-prenos.js): Flows otvorené zo súboru má balíky v inom úložisku
+   prehliadača ako http://localhost:8484. Stránka zo súboru sem pošle zálohu (POST /__prenos), prepne sa na
+   prenos.html, ktorá si ju vyberie (POST /__prenos/vyber), uloží do IndexedDB a potvrdí (POST /__prenos/hotovo).
+   Len POST: service worker appky cachuje každé GET. Záloha čaká v dočasnom súbore, kým ju appka nepotvrdí. */
+const PRENOS = path.join(os.tmpdir(), "flows-prenos.json");
+const CORS = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+function prenos(req, res, p) {
+  if (p === "/__flows") { res.writeHead(200, { ...CORS, "Content-Type": "application/json" }); return res.end('{"app":"flows"}'); }
+  if (req.method !== "POST") { res.writeHead(405, CORS); return res.end(); }
+  if (p === "/__prenos") {
+    const tmp = PRENOS + ".tmp", out = fs.createWriteStream(tmp);
+    req.pipe(out);
+    out.on("finish", () => fs.rename(tmp, PRENOS, (e) => { res.writeHead(e ? 500 : 200, CORS); res.end(e ? "chyba" : "ok"); }));
+    out.on("error", () => { res.writeHead(500, CORS); res.end("chyba"); });
+    return;
+  }
+  if (p === "/__prenos/vyber") {
+    return fs.stat(PRENOS, (e) => {
+      if (e) { res.writeHead(204, CORS); return res.end(); }
+      res.writeHead(200, { ...CORS, "Content-Type": "application/json; charset=utf-8" });
+      fs.createReadStream(PRENOS).pipe(res);
+    });
+  }
+  if (p === "/__prenos/hotovo") { fs.rm(PRENOS, { force: true }, () => { res.writeHead(200, CORS); res.end("ok"); }); return; }
+  res.writeHead(404, CORS); res.end();
+}
+
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch (e) { res.writeHead(400); return res.end(); }
+  if (p.startsWith("/__")) return prenos(req, res, p);
   if (p.endsWith("/")) p += "index.html";
   const file = path.normalize(path.join(ROOT, p));
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) { res.writeHead(403); return res.end(); }

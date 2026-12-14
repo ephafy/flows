@@ -469,7 +469,7 @@
     var ok = st.p.length === good.length && st.p.every(function (x) { return good.indexOf(x) >= 0; });
     it.open = true;
     rerender(i);
-    if (!it.g) mark(i, ok ? 3 : 1, true);
+    if (!it.g) mark(i, ok ? 4 : 1, true);   // správne = Ľahké, nesprávne = Neviem
     else mark(i, it.g, true);   // len prekreslí pás
   }
   /* test bez kľúča: zvolená možnosť sa uloží ako správna (a rovnaká otázka v ostatných balíkoch sa doplní tiež) */

@@ -12,7 +12,10 @@ ikona „Inštalovať“ v adresnom riadku → Flows ako appka na ploche (offlin
 
 - ručne: `node serve.js` (`--port 8484`, `--lan` = aj pre mobil na tej istej Wi-Fi, tam však bez https nejde inštalácia)
 - spúšťať pri prihlásení: skopíruj `flows-server.vbs` do priečinka **Po spustení** (Win+R → `shell:startup`); zrušenie = zmaž ho odtiaľ
-- balíky sú viazané na adresu: čo je v appke otvorenej zo súboru (`file:///…`), na localhoste nie je – prenes cez Export/Import `.flows`
+- balíky sú viazané na adresu: čo je v appke otvorenej zo súboru (`file:///…`), na localhoste nie je. Preto `index.html`
+  otvorený zo súboru sa sám prepne na localhost, ak beží server (`assets/js/flows-prenos.js`). Prvýkrát cestou prenesie
+  celú zálohu (balíky, postup, obrázky, nastavenia) cez `serve.js` → `prenos.html`, potom už len presmeruje.
+  Ručne to ide aj cez Export/Import `.flows`.
 
 - **Vľavo menu**: balík → kapitoly → podkapitoly (strom). Ťuknutie na názov = učíš sa len to; začiarkávanie kombinuje
   viac balíkov a kapitol naraz; kombináciu ulož ako **Výber** (napr. „Skúška piatok“). Pri každom riadku počty ako v Anki:
