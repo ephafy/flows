@@ -310,7 +310,7 @@
   }
   function clozeNums(text) { var s = {}; String(text).replace(CLOZE, function (m, k) { s[k] = 1; return m; }); return Object.keys(s).map(Number).sort(function (a, b) { return a - b; }); }
   /* kind: krátka predná strana = pojem (veľké písmo, ako v knihách „p“), inak otázka („q“) */
-  function kindOf(f) { var t = plain(f); return t.length <= 42 && !/\?\s*$/.test(t) ? "p" : "q"; }
+  function kindOf(f) { var t = plain(String(f).replace(/<details[\s\S]*?<\/details>/gi, "")); return t.length <= 42 && !/\?\s*$/.test(t) ? "p" : "q"; }
 
   /* rows: [{ f, a, m, path: [kapitoly], tg, mcq: { o, k, ks, w }, id }] → { ch, c } (f, a sú už HTML) */
   function buildCards(rows) {
@@ -1059,7 +1059,7 @@
         return (kind === "#") === full ? inner : "";
       });
     }
-    return s.replace(/\{\{([^{}]+?)\}\}/g, function (m, key) {
+    return s.replace(/\{\{([^{}]+?)\}\}/g, function (m, key, at) {
       key = key.trim();
       if (key === "FrontSide") return ctx.front || "";
       if (key === "Tags") return esc(ctx.tags || "");
@@ -1080,9 +1080,101 @@
         else if (f === "kana") v = String(v).replace(/ ?([^ >]+?)\[(.+?)\]/g, "$2");
         else if (f === "kanji") v = String(v).replace(/ ?([^ >]+?)\[(.+?)\]/g, "$1");
       }
-      return v;
+      return wrapField(name, v, s, at);
     });
   }
+  /* ── rozloženie šablóny Anki ──
+     renderAnki obalí každé pole značkou <fl-f data-n="Pole">, takže sa dá odlíšiť obsah poľa od šablóny:
+     skryté časti (visibility/display, aj cez CSS balíka) sa vyhodia, tabuľka použitá len ako rám sa rozbalí
+     a zadná strana sa rozdelí na to, čo už bolo vpredu, a na samotnú odpoveď. sanitize() značky fl-f odstráni. */
+  function wrapField(name, v, s, at) {
+    var pre = s.slice(0, at);
+    if (!v || pre.lastIndexOf("<") > pre.lastIndexOf(">")) return v;                               // vnútri značky (src="{{Pole}}")
+    if (/(<(table|thead|tbody|tfoot|tr|colgroup)\b[^>]*>|<\/(tr|td|th|thead|tbody)>)\s*$/i.test(pre)) return v;   // pole s riadkami tabuľky
+    return '<fl-f data-n="' + esc(name) + '">' + v + "</fl-f>";
+  }
+  /* pravidlá CSS balíka, ktoré rozhodujú o viditeľnosti (len ak niečo skrývajú) */
+  function hideRules(css) {
+    if (!/display\s*:\s*none|visibility\s*:\s*hidden/i.test(css || "")) return [];
+    var out = [];
+    try {
+      var sh = new CSSStyleSheet(); sh.replaceSync(css);
+      Array.prototype.forEach.call(sh.cssRules, function (r) {
+        if (!r.selectorText || !(r.style.display || r.style.visibility)) return;
+        r.selectorText.split(/,(?![^(]*\))/).forEach(function (sel) {
+          var w = (sel.match(/#[\w-]+/g) || []).length * 100 + (sel.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) || []).length * 10 + (sel.match(/(^|[\s>+~])[a-z][\w-]*/gi) || []).length;
+          out.push({ sel: sel.trim(), w: w, d: r.style.display, v: r.style.visibility });
+        });
+      });
+    } catch (e) { return []; }
+    return out.map(function (r, i) { r.i = i; return r; }).sort(function (a, b) { return a.w - b.w || a.i - b.i; });
+  }
+  function cssHidden(el, rules) {
+    var d = "", v = "";
+    rules.forEach(function (r) { try { if (el.matches(r.sel)) { if (r.d) d = r.d; if (r.v) v = r.v; } } catch (e) {} });
+    return d === "none" || v === "hidden";
+  }
+  function hasMedia(n) { return !!n.querySelector("img,audio,video"); }
+  function tplDom(html, rules, side) {
+    parser = parser || new DOMParser();
+    var doc = parser.parseFromString('<!doctype html><body class="card">' + html, "text/html"), body = doc.body;
+    Array.prototype.slice.call(body.querySelectorAll("script,style")).forEach(function (x) { x.remove(); });
+    Array.prototype.slice.call(body.querySelectorAll("*")).forEach(function (el) {
+      if (!body.contains(el) || el.closest("fl-f")) return;
+      if (/visibility\s*:\s*hidden|display\s*:\s*none/i.test(el.getAttribute("style") || "")) { el.remove(); return; }
+      /* vzadu môže časť skrytú v CSS odkrývať tlačidlo (skript sa neprenáša) – pole s obsahom preto ostane */
+      if (rules.length && cssHidden(el, rules) && (side === "q" || !el.querySelector("fl-f"))) el.remove();
+    });
+    /* tabuľka šablóny s jednou bunkou v riadku je len rám */
+    Array.prototype.slice.call(body.querySelectorAll("table")).reverse().forEach(function (t) {
+      if (t.closest("fl-f") || !t.querySelector("fl-f")) return;
+      var rows = Array.prototype.slice.call(t.rows);
+      if (!rows.every(function (r) { return r.cells.length <= 1; })) return;
+      rows.forEach(function (r) {
+        if (!r.cells.length) return;
+        var d = doc.createElement("div"), cls = r.cells[0].getAttribute("class");
+        if (cls) d.setAttribute("class", cls);
+        while (r.cells[0].firstChild) d.appendChild(r.cells[0].firstChild);
+        t.parentNode.insertBefore(d, t); t.parentNode.insertBefore(doc.createTextNode("\n"), t);
+      });
+      t.remove();
+    });
+    return body;
+  }
+  /* časti šablóny: polia (najvyššia úroveň) a texty mimo polí */
+  function tplParts(body) {
+    var out = [];
+    (function walk(n) {
+      Array.prototype.forEach.call(n.childNodes, function (c) {
+        if (c.nodeType === 3) { if (c.data.trim()) out.push({ n: c, key: "t:" + c.data.replace(/\s+/g, " ").trim() }); }
+        else if (c.nodeType === 1) {
+          if (c.tagName === "FL-F") out.push({ n: c, key: "f:" + c.getAttribute("data-n") });
+          else if (/^(IMG|AUDIO|VIDEO)$/.test(c.tagName)) out.push({ n: c, key: "m:" + c.getAttribute("src") });
+          else walk(c);
+        }
+      });
+    })(body);
+    return out;
+  }
+  /* kópia s vybranými časťami; prázdne obaly a <br>/<hr> na okrajoch preč */
+  function tplPick(body, keep) {
+    var b = body.cloneNode(true);
+    tplParts(b).forEach(function (p) { if (!keep(p.key)) p.n.remove(); });
+    Array.prototype.slice.call(b.querySelectorAll("*")).reverse().forEach(function (el) {
+      if (!el.closest("fl-f") && !/^(BR|HR|IMG|AUDIO|VIDEO|SOURCE|TD|TH|COL)$/.test(el.tagName) && !el.textContent.trim() && !hasMedia(el)) {
+        if (el.querySelector("br")) el.replaceWith(b.ownerDocument.createElement("br")); else el.remove();
+      }
+    });
+    ["firstChild", "lastChild"].forEach(function (side) {
+      for (var n = b[side]; n;) {
+        if (n.nodeType === 3 ? !n.data.trim() : n.nodeType === 8 || /^(BR|HR)$/.test(n.tagName)) { var up = n.parentNode; n.remove(); n = up[side] || (up === b ? null : up); if (n === up) { n.remove(); n = b[side]; } }
+        else if (n.nodeType === 1 && n.firstChild && !/^(TABLE|UL|OL|DETAILS)$/.test(n.tagName)) n = n[side];
+        else break;
+      }
+    });
+    return sanitize(b.innerHTML);
+  }
+  var FMORE = /^(back extra|extra\w*|tips?|tipy|pozn\w*|notes?|vysvetl\w*|explanation|zdroj\w*|sources?|komentár|komentar|doplnok|remarks?)$/i;
   function answerOnly(full, q) {
     var m = /<hr[^>]*id\s*=\s*["']?answer["']?[^>]*>/i.exec(full);
     if (m) return full.slice(m.index + m[0].length);
@@ -1112,7 +1204,7 @@
       var M = JSON.parse(col.models);
       Object.keys(M).forEach(function (id) {
         var m = M[id];
-        models[id] = { name: m.name, type: m.type || 0, flds: m.flds.slice().sort(function (a, b) { return a.ord - b.ord; }).map(function (f) { return f.name; }),
+        models[id] = { name: m.name, type: m.type || 0, hide: hideRules(m.css), flds: m.flds.slice().sort(function (a, b) { return a.ord - b.ord; }).map(function (f) { return f.name; }),
           tmpls: m.tmpls.map(function (t) { return { ord: t.ord, name: t.name, q: t.qfmt, a: t.afmt }; }) };
       });
       var DK = JSON.parse(col.decks || "{}");
@@ -1120,7 +1212,7 @@
     } else {
       (db.table("notetypes") || []).forEach(function (n) {
         var cfg = pb(n.config || new Uint8Array());
-        models[n.id] = { name: n.name, type: (cfg[1] || [0])[0] || 0, flds: [], tmpls: [] };
+        models[n.id] = { name: n.name, type: (cfg[1] || [0])[0] || 0, hide: hideRules(pbStr(cfg[3])), flds: [], tmpls: [] };
       });
       (db.table("fields") || []).sort(function (a, b) { return a.ord - b.ord; }).forEach(function (f) { if (models[f.ntid]) models[f.ntid].flds[f.ord] = f.name; });
       (db.table("templates") || []).forEach(function (t) {
@@ -1173,21 +1265,34 @@
       var full = renderAnki(t.a, F, ctx);
       var id = "a" + Number(n.id).toString(36) + (c.ord ? "-" + c.ord : "");
       var path = String(decks[c.odid || c.did] || "").split("::").slice(common.length);
-      var f = sanitize(q), a = sanitize(isCloze ? full.replace(/<hr[^>]*id\s*=\s*["']?answer["']?[^>]*>/i, "") : answerOnly(full, q)), more = "";
+      var qd = tplDom(q, m.hide, "q"), front = {};
+      tplParts(qd).forEach(function (p) { front[p.key] = 1; });
+      var f = tplPick(qd, function () { return true; }), a = sanitize(isCloze ? full.replace(/<hr[^>]*id\s*=\s*["']?answer["']?[^>]*>/i, "") : answerOnly(full, q)), more = "";
+      if (!plain(f) && !/<img|<audio/i.test(f)) f = sanitize(q);
       if (isCloze) {   // odkrytý text ide na miesto otázky, ostatok šablóny (Back Extra…) do doplnku
-        var main = cloze(F[clozeField] || "", ctx.cloze, true), at = full.indexOf(main);
-        if (main && at >= 0) {
-          more = sanitize(full.slice(0, at).replace(/<hr[^>]*id\s*=\s*["']?answer["']?[^>]*>/i, "") + full.slice(at + main.length)).replace(/^(\s|<br\s*\/?>)+|(\s|<br\s*\/?>)+$/gi, "");
+        var main = cloze(F[clozeField] || "", ctx.cloze, true);
+        if (main && full.indexOf(main) >= 0) {
+          var cd = tplDom(full, m.hide, "a");
+          a = tplPick(cd, function (k) { return front[k]; });
+          more = tplPick(cd, function (k) { return !front[k]; });
           if (!plain(more) && !/<img|<audio/i.test(more)) more = "";
-          a = sanitize(main);
+          if (a.indexOf('class="cloze"') < 0) a = sanitize(main);
         }
+      } else {
+        var hr = /<hr[^>]*id\s*=\s*["']?answer/i.test(full) || full.indexOf(q) === 0, ad = tplDom(hr ? answerOnly(full, q) : full, m.hide, "a");
+        /* bez <hr id=answer> zadná strana opakuje otázku: ostane len to, čo vpredu nebolo; Extra, Tips… do doplnku */
+        var fresh = function (k) { return hr || !front[k]; }, isMore = function (k) { return !hr && FMORE.test(k.slice(2)) && k[0] === "f"; };
+        var a1 = tplPick(ad, function (k) { return fresh(k) && !isMore(k); }), m1 = tplPick(ad, function (k) { return fresh(k) && isMore(k); });
+        if (plain(a1) || /<img|<audio/i.test(a1)) { a = a1; more = m1; }
+        else if (plain(m1) || /<img|<audio/i.test(m1)) a = m1;
       }
       if (!plain(f) && !/<img|<audio/i.test(f)) return;
       var card = { i: id, k: isCloze ? "z" : kindOf(f), f: f, a: a, path: path, tg: String(n.tags || "").trim().split(/\s+/).filter(Boolean) };
-      if (isCloze) { card.cz = 1; if (more) card.m = more; }
+      if (more) card.m = more;
+      if (isCloze) card.cz = 1;
       else {
-        var mq = mcqFromFields(m.flds, F) || toMcq(f, a);
-        if (mq) { card.k = "i"; card.it = "abc"; card.f = mq.q; card.a = mq.ks.map(function (k) { return mq.o[k]; }).join("<br>"); card.d = { o: mq.o, k: mq.k, w: mq.w, fx: [] }; if (mq.ks.length > 1) card.d.ks = mq.ks; if (mq.w) card.m = "<p>" + mq.w + "</p>"; }
+        var mq = mcqFromFields(m.flds, F) || toMcq(f, more ? a + "<br>" + more : a);
+        if (mq) { delete card.m; card.k = "i"; card.it = "abc"; card.f = mq.q; card.a = mq.ks.map(function (k) { return mq.o[k]; }).join("<br>"); card.d = { o: mq.o, k: mq.k, w: mq.w, fx: [] }; if (mq.ks.length > 1) card.d.ks = mq.ks; if (mq.w) card.m = "<p>" + mq.w + "</p>"; }
       }
       rows.push(card);
       ids[id] = 1;

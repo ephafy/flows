@@ -160,6 +160,14 @@ span.fl-mx{padding:0 0 0 10px}
 .kt-f td,.kt-f th,.kt-d td,.kt-d th,.kt-m td,.kt-m th{border:1px solid rgba(255,255,255,.25);padding:3px 6px;vertical-align:top}
 .kt-f audio,.kt-d audio{display:block;width:100%;max-width:300px;height:36px;margin:8px 0}
 .cloze{color:#ffd166;font-weight:700}
+/* farby písma z Anki (určené na biele pozadie) čitateľné na tmavom */
+.kt-in font[color="#0000ff" i],.kt-in font[color="blue" i]{color:#8fc1ff}
+.kt-in font[color="#ff0000" i],.kt-in font[color="red" i]{color:#ff8f8f}
+.kt-in font[color="#008000" i],.kt-in font[color="green" i]{color:#7be0a0}
+.kt-in font[color="#000000" i],.kt-in font[color="black" i]{color:inherit}
+.kt-f .hy-badge{display:inline-block;margin:0 0 8px;padding:3px 9px;border-radius:4px;background:#c8102e;color:#fff;font-size:calc(11.5px*var(--z));font-weight:700;letter-spacing:.06em;text-shadow:none}
+.kt-in details{font-size:.85em}.kt-in summary{cursor:pointer;color:var(--kt-dim)}
+.kt-f details{margin-top:10px;font-size:calc(15px*var(--z));font-weight:500}
 .kt-hint{flex:none;margin:16px 0 0;font-size:calc(14px*var(--z));color:var(--kt-dim)}
 .open .kt-hint{display:none}
 .kt-hint2{margin:10px 0 0;font-size:calc(13px*var(--z));color:#ffd166}

@@ -1298,6 +1298,11 @@
     return new Promise(function (resolve) {
       if (plan.kind === "progress") { progressImport(plan, resolve); return; }
       var opt = { names: plan.decks.map(function (d) { return d.name; }), mode: plan.decks.map(function (d) { return byDeck[d.id] ? "update" : "new"; }), into: "", withProg: true, setts: false };
+      /* ten istý balík Anki znova (id kariet sú z poznámok): predvolene obnoviť karty v existujúcom, postup ostane */
+      if (plan.decks.length === 1 && plan.decks[0].src && plan.decks[0].src.type === "anki") {
+        var ids = {}; plan.decks[0].c.forEach(function (c) { ids[c.i] = 1; });
+        decks.forEach(function (d) { if (!opt.into && d.c.filter(function (c) { return ids[c.i]; }).length > plan.decks[0].c.length / 2) opt.into = d.id; });
+      }
       function cardsN() { return plan.decks.reduce(function (s, d) { return s + d.c.length; }, 0); }
       function draw() {
         var h = '<p class="fl-note">' + esc(plan.file) + " · " + esc(plan.fmt || "") + "</p>";
@@ -1314,7 +1319,8 @@
             sample(d) + "</div>";
         });
         if (plan.decks.length === 1 && decks.length && !byDeck[plan.decks[0].id]) {
-          h += '<label>Kam <select data-into><option value="">Nový balík</option>' + decks.map(function (x) { return '<option value="' + esc(x.id) + '"' + (opt.into === x.id ? " selected" : "") + ">Pridať do: " + esc(x.name) + "</option>"; }).join("") + "</select></label>";
+          h += '<label>Kam <select data-into><option value="">Nový balík</option>' + decks.map(function (x) { return '<option value="' + esc(x.id) + '"' + (opt.into === x.id ? " selected" : "") + ">Pridať do: " + esc(x.name) + "</option>"; }).join("") + "</select></label>" +
+            '<p class="fl-note">Pridanie do balíka obnoví karty, ktoré v ňom už sú, a ich postup ostane.</p>';
         }
         if (plan.prog && plan.progCount) h += '<label class="chk"><input type="checkbox" data-wp' + (opt.withProg ? " checked" : "") + "> Zachovať postup učenia (" + plan.progCount + " kariet s históriou)</label>";
         if (plan.set) h += '<label class="chk"><input type="checkbox" data-st' + (opt.setts ? " checked" : "") + "> Obnoviť aj nastavenia, výbery a dennú štatistiku (celá záloha)</label>";
