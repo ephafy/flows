@@ -39,7 +39,7 @@
   function saveSet() { later("set", function () { DB.kvPut("set", set); }); }
   function saveDays() { later("days", function () { DB.kvPut("days", days); }); }
   function saveProg(d) { later("p:" + d.id, function () { DB.saveProg(P(d)); }); }
-  function flush() { DB.kvPut("set", set); DB.kvPut("days", days); decks.forEach(function (d) { if (prog[d.id]) DB.saveProg(prog[d.id]); }); }
+  function flush() { return Promise.all([DB.kvPut("set", set), DB.kvPut("days", days)].concat(decks.map(function (d) { return prog[d.id] && DB.saveProg(prog[d.id]); }))); }
   addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", function () { if (document.hidden) flush(); });
 
@@ -496,36 +496,44 @@
   }
 
   /* ── udalosti kanála ───────────────────────────────────────────────── */
-  /* ťuknutie × dvojklik (ako Flows v knihách, KNIHY-CORE karty-app.js): prvé ťuknutie hneď spustí len „nádych“
-     (pozadie stmavne, nápoveda zmizne; pri otvorenej karte odpoveď zbledne) a odpoveď sa odkryje až po okne dvojkliku.
-     Druhé ťuknutie v okne → nič sa neodkryje ani neskryje, karta sa ohodnotí podľa polovice (Nastavenia, predvolene
-     ľavá = Neviem, pravá = Viem). Okno sa učí, ako rýchlo dvojklikáš (170–300 ms). */
-  var app = document.querySelector(".kt"), lastTap = 0, lastPage = -1, dragged = false, PEND = null, DBL_MAX = 330, reopen = -1;
+  /* ťuknutie × dvojklik: po prvom ťuknutí sa karta ani pozadie nezmení (pri dvojkliku by to bliklo), hneď sa ukáže len
+     krúžok pod prstom. Odpoveď sa odkryje, ak do dblWin() nezačne druhé ťuknutie – rozhoduje už jeho dotyk (pointerdown),
+     nie pustenie, preto môže byť čakanie krátke. Druhé ťuknutie kartu ohodnotí podľa polovice (Nastavenia, predvolene
+     ľavá = Neviem, pravá = Viem) a odpoveď ostane, ako bola. Čakanie sa učí, ako rýchlo dvojklikáš (160–260 ms). */
+  var app = document.querySelector(".kt"), lastTap = 0, lastPage = -1, lastDown = 0, dragged = false, PEND = null, DBL_MAX = 400, reopen = -1;
+  var NOTAP = "a,button,img,audio,video,details,summary,input,label,select,textarea";
   function dblWin() {
-    var g = set.dg;
-    if (!g || !g.length) return 230;
-    var s = g.slice().sort(function (a, b) { return a - b; }), m = s[Math.min(s.length - 1, Math.floor(s.length * 0.8))];
-    return Math.max(170, Math.min(300, Math.round(m * 1.25 + 40)));
+    /* medzery pustenie → ďalší dotyk; kým ich nie je 8, dopĺňa sa bežná hodnota, aby pár rýchlych dvojklikov okno neskrátilo */
+    var g = (set.dt || []).slice(-8);
+    while (g.length < 8) g.push(130);
+    g.sort(function (a, b) { return a - b; });
+    return Math.max(160, Math.min(260, Math.round(g[6] * 1.25 + 40)));
   }
-  function learnGap(ms) { set.dg = (set.dg || []).slice(-7); set.dg.push(Math.round(ms)); saveSet(); }
-  function slideOf(i) { return feed.children[i] && feed.children[i].querySelector(".kt-slide"); }
-  function pendStart(i, open) {
+  function learnGap(ms) { set.dt = (set.dt || []).slice(-7); set.dt.push(Math.max(0, Math.round(ms))); saveSet(); }
+  function pendStart(i, open, x, y) {
     pendFlush();
-    var sl = slideOf(i); if (!sl) return;
-    sl.classList.add(open ? "pre" : "pre-x");
-    PEND = { i: i, open: open, t: setTimeout(function () { pendFlush(); }, dblWin()) };
+    var c = document.createElement("div"), box = app.getBoundingClientRect();
+    c.className = "kt-tap"; c.style.left = (x - box.left) + "px"; c.style.top = (y - box.top) + "px";
+    app.appendChild(c); setTimeout(function () { c.remove(); }, 400);
+    PEND = { i: i, open: open, t: setTimeout(pendFlush, dblWin()) };
   }
-  function pendDrop() {   // druhé ťuknutie: nádych sa vráti, nič sa neodkryje
-    if (!PEND) return;
-    var p = PEND; PEND = null; clearTimeout(p.t);
-    var sl = slideOf(p.i); if (sl) sl.classList.remove("pre", "pre-x");
+  function pendDrop() {   // bol to dvojklik: nič sa neodkryje ani neskryje
+    if (PEND) { clearTimeout(PEND.t); PEND = null; }
   }
-  function pendFlush() {  // okno uplynulo (alebo sa robí niečo iné): dokonči odkrytie či skrytie hneď
+  function pendFlush() {  // druhé ťuknutie neprišlo (alebo sa robí niečo iné): odkry či skry hneď
     if (!PEND) return;
     var p = PEND; PEND = null; clearTimeout(p.t);
     reveal(p.i, p.open);
-    var sl = slideOf(p.i); if (sl) sl.classList.remove("pre", "pre-x");
   }
+  /* začalo sa druhé ťuknutie: počkaj, čo z neho bude (klik = dvojklik, posun alebo podržanie = obyčajné odkrytie) */
+  feed.addEventListener("pointerdown", function (e) {
+    if (e.button) return;
+    lastDown = Date.now();
+    var pg = e.target.closest(".kt-page");
+    if (!PEND || !pg || pg !== feed.children[PEND.i] || e.target.closest(NOTAP)) return;
+    clearTimeout(PEND.t); PEND.t = setTimeout(pendFlush, 450);
+  });
+  document.addEventListener("pointercancel", pendFlush);
   function burst(x, y, g) {
     var b = document.createElement("div"), box = app.getBoundingClientRect();
     b.className = "kt-burst r" + g;
@@ -544,7 +552,7 @@
     var t = e.target, pg = t.closest(".kt-page"); if (!pg) return;
     var i = Array.prototype.indexOf.call(feed.children, pg);
     var b;
-    if (PEND && (PEND.i !== i || t.closest("a,button,img,audio,video,details,summary,input,label,select,textarea"))) pendFlush();
+    if (PEND && (PEND.i !== i || t.closest(NOTAP))) pendFlush();
     if ((b = t.closest("[data-act]"))) { endAct(b.dataset.act); return; }
     if ((b = t.closest("[data-g]")) && b.classList.contains("kt-rate")) { mark(i, +b.dataset.g); return; }
     if (t.closest("[data-more]")) { cardMenu(i); return; }
@@ -559,7 +567,7 @@
     var now = Date.now();
     if (now - lastTap < DBL_MAX && lastPage === i) {
       var fast = !!PEND && PEND.i === i;
-      learnGap(now - lastTap);
+      learnGap(lastDown - lastTap);
       lastTap = 0;
       pendDrop();
       dblRate(pg, i, e);
@@ -569,7 +577,7 @@
     }
     lastTap = now; lastPage = i;
     reopen = it.open ? i : -1;
-    pendStart(i, !it.open);
+    pendStart(i, !it.open, e.clientX, e.clientY);
   });
 
   /* podržanie: kruhová ponuka hodnotenia (ťah na ikonu a pustiť; pustiť bez pohybu = ponuka ostane, ikona sa ťukne) */
@@ -1684,6 +1692,6 @@
     importFile: function (f) { return IO.read(f).then(function (p) { p.file = f.name; return p; }); },
     commit: function (p, o) { return commitPlan(p, Object.assign({ names: p.decks.map(function (d) { return d.name; }), mode: p.decks.map(function () { return "new"; }), into: "", withProg: true }, o || {})); },
     state: function () { return { decks: decks, prog: prog, set: set, days: days, items: items, cur: cur, S: S }; },
-    importFiles: importFiles, exportDlg: exportDlg, mark: mark, reveal: reveal, restart: restart, goTo: goTo, selCards: selCards
+    importFiles: importFiles, exportDlg: exportDlg, flush: flush, mark: mark, reveal: reveal, restart: restart, goTo: goTo, selCards: selCards
   };
 })();

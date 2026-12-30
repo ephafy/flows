@@ -130,14 +130,10 @@ span.fl-mx{padding:0 0 0 10px}
 .kt-big,.kt-sc,.kt-glyph{transition:opacity .25s}
 .open .kt-big,.open .kt-sc,.abc .kt-big,.abc .kt-sc{opacity:.14}.open .kt-glyph,.abc .kt-glyph{opacity:.07}
 .fl-still .kt-bg *,.fl-still .kt-hero{animation:none!important}
-/* nádych po prvom ťuknutí (kým uplynie okno dvojkliku): pre = otvára sa, pre-x = zatvára sa */
-.pre .kt-bg::after{background:rgba(8,6,12,.58)}
-.pre .kt-bgz{transform:scale(var(--oz,1.2)) rotate(var(--or,0deg)) translate(var(--ox,0),var(--oy,0))}
-.pre .kt-big,.pre .kt-sc{opacity:.14}.pre .kt-glyph{opacity:.07}
-.kt-hint{transition:opacity .16s ease-out,transform .2s ease-out}.kt-hero{transition:opacity .16s ease-out}
-.pre .kt-hint{opacity:0;transform:translateY(-14px)}.pre .kt-hero{opacity:0}
-.kt-a{transition:opacity .2s ease-out}.pre-x .kt-a{opacity:.28}
-@media (prefers-reduced-motion:reduce){.kt-bgz{transition:none}.open .kt-bgz,.pre .kt-bgz{transform:none}.kt-bg *,.kt-hero{animation:none!important}.kt-hint,.kt-hero,.kt-a{transition:none}}
+/* prvé ťuknutie: krúžok pod prstom, karta sa nemení, kým sa nevie, či nejde o dvojklik */
+.kt-tap{position:absolute;z-index:7;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,255,255,.2);pointer-events:none;animation:kt-tap .38s ease-out both}
+@keyframes kt-tap{from{transform:scale(.35);opacity:1}to{transform:scale(1.15);opacity:0}}
+@media (prefers-reduced-motion:reduce){.kt-bgz{transition:none}.open .kt-bgz{transform:none}.kt-bg *,.kt-hero{animation:none!important}.kt-tap{animation-name:kt-zi;animation-direction:reverse}}
 
 /* obsah karty */
 .kt-body{position:absolute;z-index:2;top:calc(var(--kt-top) + 6px);bottom:calc(var(--kt-meta) + 14px);left:20px;right:calc(var(--kt-rail) + 6px);display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:auto;text-shadow:0 1px 10px rgba(0,0,0,.42)}
@@ -282,6 +278,9 @@ span.fl-mx{padding:0 0 0 10px}
 /* hláška */
 .fl-toast{position:fixed;z-index:50;left:50%;bottom:28px;max-width:min(92vw,520px);padding:10px 16px;border-radius:10px;background:#fff;color:#141018;font-size:14.5px;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.5);transform:translate(-50%,20px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 .fl-toast.on{opacity:1;transform:translate(-50%,0)}
+.fl-upd{position:fixed;z-index:45;left:50%;top:calc(var(--kt-top) + 8px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:6px 6px 6px 16px;border:1px solid var(--kt-line);border-radius:12px;background:#241c33;color:#fff;font-size:14.5px;font-weight:600;white-space:nowrap;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.fl-upd[hidden]{display:none}
+.fl-upd .kt-btn{margin:0}
 
 /* pretiahnutie súboru */
 body::after{content:"Pusť súbor – importujem ho";position:fixed;inset:12px;z-index:60;display:none;place-items:center;border:3px dashed var(--fl-acc2);border-radius:18px;background:rgba(15,12,21,.86);font-size:24px;font-weight:600;pointer-events:none}

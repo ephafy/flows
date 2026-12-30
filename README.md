@@ -5,6 +5,11 @@
 Alebo lokálne: otvor `index.html` (stačí dvojklik; cez http/https funguje aj offline a dá sa nainštalovať na plochu). Bez
 knižníc, bez buildu: všetko je v prehliadači (IndexedDB).
 
+## Aktualizácia appky
+
+Nainštalovaná appka hľadá novú verziu pri otvorení, pri návrate do nej a každú hodinu. Keď ju stiahne, ukáže hore
+„Je nová verzia Flows – Obnoviť“ (postup sa pred obnovením uloží). Po zverejnení treba počkať, kým ju GitHub Pages zostaví.
+
 ## Lokálny server a PWA
 
 `spusti-flows.cmd` (dvojklik) spustí skrytý server `serve.js` a otvorí **http://localhost:8484**. V Chrome/Edge potom

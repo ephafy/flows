@@ -59,6 +59,7 @@
   <div class="fl-dlg-f" id="dlgF" hidden></div>
 </dialog>
 <div class="fl-toast" id="toast" role="status"></div>
+<div class="fl-upd" id="upd" role="status" hidden><span>Je nová verzia Flows</span><button type="button" class="kt-btn pri" id="updGo">Obnoviť</button><button type="button" class="kt-ico" id="updX" aria-label="Neskôr"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <input type="file" id="file" multiple hidden accept=".apkg,.colpkg,.flows,.txt,.csv,.tsv,.md,.json,.js,.xlsx,.zip,.anki2,.anki21,.gz">
 <noscript><p style="color:#fff;padding:24px">Flows potrebuje JavaScript.</p></noscript>
 
@@ -71,7 +72,25 @@
 <script src="assets/js/flows-app.js"></script>
 <script>
   /* offline appka (len cez http/https – zo súboru na disku service worker nebeží) */
-  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) addEventListener("load", function () { navigator.serviceWorker.register("service-worker.js").catch(function () {}); });
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) (function () {
+    var sw = navigator.serviceWorker, had = !!sw.controller, reg = null, last = 0, upd = document.getElementById("upd");
+    /* nová verzia sa hľadá pri otvorení, pri návrate do appky (mobil ju často len prebudí, nenačíta znova) a každú hodinu */
+    function check() { if (reg && navigator.onLine && Date.now() - last > 60000) { last = Date.now(); reg.update().catch(function () {}); } }
+    addEventListener("load", function () {
+      sw.register("service-worker.js", { updateViaCache: "none" }).then(function (r) { reg = r; check(); }).catch(function () {});
+    });
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+    addEventListener("online", check);
+    setInterval(check, 3600000);
+    /* nový service worker prevzal stránku = nové súbory sú stiahnuté; pri úplne prvom otvorení (had = false) nič nehlásiť */
+    sw.addEventListener("controllerchange", function () { if (had) upd.hidden = false; had = true; });
+    document.getElementById("updX").onclick = function () { upd.hidden = true; };
+    document.getElementById("updGo").onclick = function () {
+      this.disabled = true;
+      var go = function () { location.reload(); }, late = new Promise(function (ok) { setTimeout(ok, 2000); });
+      Promise.race([window.FLOWS && FLOWS.flush ? FLOWS.flush() : null, late]).then(go, go);   // najprv uložiť postup
+    };
+  })();
 </script>
 </body>
 </html>
