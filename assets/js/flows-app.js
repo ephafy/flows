@@ -920,8 +920,11 @@
       else if (a === "add") { closeDlg(); editCard(d, null); }
       else if (a === "abc" || a === "keys") {
         if (a === "abc" && !confirm("Prerobiť " + ableN + " " + plural(ableN, "kartu", "karty", "kariet") + " otázka–odpoveď v „" + d.name + "“ na test ABCD?\n\nMožnosti sa vezmú z rovnakej otázky v inom balíku, inak z ostatných odpovedí balíka. Postup učenia ostane.")) return;
-        var A = IO.abcify(d, IO.keyIndex(decks), a === "abc");
-        if (A.conv || A.filled) { d.mod = Date.now(); await DB.saveDeck(d); }
+        /* na kópii – zrušenie nechá balík, ako bol */
+        var copy = Object.assign({}, d, { c: JSON.parse(JSON.stringify(d.c)) });
+        var A = await IO.abcify(copy, IO.keyIndex(decks.map(function (o) { return o === d ? copy : o; })), a === "abc", working(d.name, "Prerábam karty na test ABCD"));
+        if (!A) { closeDlg(); toast("Zrušené – balík ostal, ako bol"); return; }
+        if (A.conv || A.filled) { d.c = copy.c; d.mod = Date.now(); await DB.saveDeck(d); }
         var more = await fillLibrary();
         closeDlg(); ver++; restart(); side();
         toast(A.conv || A.filled || more ? (A.conv ? "Test ABCD: " + A.conv + " kariet" + (A.matched ? " (" + A.matched + " s pôvodnými možnosťami)" : "") : "") + (A.filled + more ? (A.conv ? " · " : "") + "doplnené odpovede: " + (A.filled + more) : "") : "Nič sa nedalo doplniť – rovnaké otázky s riešením v knižnici nie sú");
@@ -1250,25 +1253,42 @@
     var ix = IO.keyIndex(plans.reduce(function (a, p) { return a.concat(p.decks || []); }, decks.slice()));
     for (var j = 0; j < plans.length; j++) {
       plans[j].ix = ix; plans[j].pos = plans.length > 1 ? (j + 1) + "/" + plans.length : "";
-      prepAbc(plans[j], null);
+      await prepAbc(plans[j], false);
       var ok = await review_(plans[j]);
       if (!ok) break;
     }
     var n = await fillLibrary();
     if (n) { restart(); side(); toast("Doplnené správne odpovede z iných balíkov: " + n); }
   }
-  /* test ABCD pri importe: kľúč z iných balíkov vždy; karty otázka–odpoveď → test podľa convert (null = sám odhadne) */
-  function prepAbc(plan, convert) {
+  /* priebeh dlhšej práce v dialógu (ukáže sa pri prvom tick); tick vráti false po Zrušiť alebo zavretí okna */
+  function working(title, text) {
+    var el = null, stop = false;
+    return function (done, total) {
+      if (stop || (el && !$("dlg").open)) return false;
+      if (!el) {
+        el = dialog(title, '<p class="fl-note" role="status">' + esc(text) + '… <span></span></p><progress class="fl-prog"></progress>', { foot: '<button type="button" class="kt-btn" data-no>Zrušiť</button>' });
+        $("dlgF").onclick = function (e) { if (e.target.closest("[data-no]")) stop = true; };
+      }
+      el.querySelector("span").textContent = done.toLocaleString("sk") + " / " + total.toLocaleString("sk");
+      var pr = el.querySelector("progress"); pr.max = total; pr.value = done;
+      return true;
+    };
+  }
+  /* test ABCD pri importe: kľúč z iných balíkov vždy; karty otázka–odpoveď → test len keď to používateľ zaškrtne.
+     Po zrušení ostanú karty neprerobené. */
+  async function prepAbc(plan, convert) {
     if (!plan.decks || plan.kind === "progress") return;
     if (plan._raw) plan.decks = JSON.parse(plan._raw); else plan._raw = JSON.stringify(plan.decks);
-    if (convert == null) {
-      var able = 0, qa = 0;
-      plan.decks.forEach(function (d) { d.c.forEach(function (c) { if (!c.it && !c.cz) { qa++; if (IO.abcAble(c)) able++; } }); });
-      convert = able >= 4 && able >= qa * 0.6;
-    }
     plan.abcConv = convert;
     var A = { conv: 0, matched: 0, gen: 0, filled: 0, keyless: 0, able: 0 };
-    plan.decks.forEach(function (d) { var s = IO.abcify(d, plan.ix || {}, convert); for (var k in A) A[k] += s[k]; });
+    var show = working("Import" + (plan.pos ? " " + plan.pos : ""), "Prerábam karty na test ABCD"), base = 0;
+    var total = convert ? plan.decks.reduce(function (n, d) { return n + d.c.filter(IO.abcAble).length; }, 0) : 0;
+    for (var i = 0; i < plan.decks.length; i++) {
+      var s = await IO.abcify(plan.decks[i], plan.ix || {}, convert, function (done) { return show(base + done, total); });
+      if (!s) return prepAbc(plan, false);
+      base += s.able;
+      for (var k in A) A[k] += s[k];
+    }
     plan.abc = A;
   }
   function abcInfo(plan) {
@@ -1304,6 +1324,11 @@
         decks.forEach(function (d) { if (!opt.into && d.c.filter(function (c) { return ids[c.i]; }).length > plan.decks[0].c.length / 2) opt.into = d.id; });
       }
       function cardsN() { return plan.decks.reduce(function (s, d) { return s + d.c.length; }, 0); }
+      /* prepočet testov; ak používateľ medzitým okno zavrel, import sa skončil */
+      async function redo(convert) {
+        await prepAbc(plan, convert);
+        if ($("dlg").open) draw(); else resolve(false);
+      }
       function draw() {
         var h = '<p class="fl-note">' + esc(plan.file) + " · " + esc(plan.fmt || "") + "</p>";
         (plan.warn || []).forEach(function (w) { h += '<p class="fl-warn">⚠ ' + esc(w) + "</p>"; });
@@ -1331,14 +1356,14 @@
           if (t.closest("[data-into]")) opt.into = t.value;
           if (t.closest("[data-wp]")) opt.withProg = t.checked;
           if (t.closest("[data-st]")) opt.setts = t.checked;
-          if (t.closest("[data-abc]")) { prepAbc(plan, t.checked); draw(); }
+          if (t.closest("[data-abc]")) redo(t.checked);
           if (t.closest("[data-role]") || t.closest("[data-hdr]") || t.closest("[data-html]")) {
             var T = plan.table;
             if (t.closest("[data-role]")) T.roles[+t.dataset.role] = t.value;
             if (t.closest("[data-hdr]")) T.header = t.checked;
             if (t.closest("[data-html]")) T.html = t.checked;
             var keepId = plan.decks[0].id, np = IO.fromTable(T);
-            np.decks[0].id = keepId; plan.decks = np.decks; plan._raw = null; prepAbc(plan, plan.abcConv); draw();
+            np.decks[0].id = keepId; plan.decks = np.decks; plan._raw = null; redo(plan.abcConv);
           }
         };
         b.onclick = function (e) { var s = e.target.closest("[data-md] [data-v]"); if (s) { opt.mode[+s.parentNode.dataset.md] = s.dataset.v; draw(); } };
@@ -1458,13 +1483,14 @@
 
   /* ── export ────────────────────────────────────────────────────────── */
   function exportDlg(only) {
-    var chosen = {}, fmt = "flows", wp = true, wm = true, full = false;
+    var chosen = {}, fmt = "flows", wp = true, hp = false, wm = true, full = false;   // hp = postup v HTML: stránka je na posielanie, preto predvolene bez
     (only || decks.filter(selOf).map(function (d) { return d.id; })).forEach(function (id) { chosen[id] = 1; });
     if (!Object.keys(chosen).length) decks.forEach(function (d) { chosen[d.id] = 1; });
     function draw() {
       var n = Object.keys(chosen).length;
       var h = '<h3>Balíky</h3><div class="fl-dl">' + decks.map(function (d) { return '<label class="chk"><input type="checkbox" data-dk="' + esc(d.id) + '"' + (chosen[d.id] ? " checked" : "") + "> " + esc(d.name) + " <small>" + d.c.length + "</small></label>"; }).join("") + "</div>" +
         '<h3>Formát</h3><div class="fl-seg col" data-fm>' + [["flows", "Flows (.flows)", "vlastný formát – dá sa importovať späť, aj s postupom a obrázkami"],
+          ["html", "HTML → FLOWS (.html)", "stránka na poslanie – po otvorení hneď stiahne súbor .flows, funguje aj bez internetu"],
           ["anki", "Anki (.txt)", "v Anki: Súbor → Importovať; balík a kapitoly ako podbalíky"],
           ["csv", "Tabuľka (.csv)", "Excel, Tabuľky Google, Quizlet"],
           ["book", "Flows knihy (.json)", "tvar assets/karty/karty-data.js – len jeden balík"]].map(function (x) {
@@ -1473,12 +1499,15 @@
       if (fmt === "flows") h += '<label class="chk"><input type="checkbox" data-wp' + (wp ? " checked" : "") + "> S postupom učenia (intervaly, pozastavené karty)</label>" +
         '<label class="chk"><input type="checkbox" data-wm' + (wm ? " checked" : "") + "> S obrázkami a zvukom</label>" +
         '<label class="chk"><input type="checkbox" data-full' + (full ? " checked" : "") + "> Celá záloha (aj nastavenia, výbery a denná štatistika)</label>";
+      if (fmt === "html") h += '<label class="chk"><input type="checkbox" data-hp' + (hp ? " checked" : "") + "> S mojím postupom učenia</label>" +
+        '<label class="chk"><input type="checkbox" data-wm' + (wm ? " checked" : "") + "> S obrázkami a zvukom</label>";
       if (fmt === "book" && n !== 1) h += '<p class="fl-warn">Vyber práve jeden balík.</p>';
       var b = dialog("Export", h, { wide: true, foot: '<button type="button" class="kt-btn pri" data-go' + (!n || (fmt === "book" && n !== 1) ? " disabled" : "") + ">Exportovať</button>" });
       b.onchange = function (e) {
         var t = e.target;
         if (t.dataset.dk) { if (t.checked) chosen[t.dataset.dk] = 1; else delete chosen[t.dataset.dk]; draw(); }
         if (t.hasAttribute("data-wp")) wp = t.checked;
+        if (t.hasAttribute("data-hp")) hp = t.checked;
         if (t.hasAttribute("data-wm")) wm = t.checked;
         if (t.hasAttribute("data-full")) full = t.checked;
       };
@@ -1489,12 +1518,18 @@
         var list = decks.filter(function (d) { return chosen[d.id]; }), blob, name, stamp = dayKey();
         var slug = list.length === 1 ? fileSlug(list[0].name) : "flows";
         try {
-          if (fmt === "flows") {
+          if (fmt === "flows" || fmt === "html") {
             var pr = null, media = [];
-            if (wp) { pr = {}; list.forEach(function (d) { if (prog[d.id] && Object.keys(prog[d.id].cards).length) pr[d.id] = { cards: prog[d.id].cards }; }); }
+            if (fmt === "html" ? hp : wp) { pr = {}; list.forEach(function (d) { if (prog[d.id] && Object.keys(prog[d.id].cards).length) pr[d.id] = { cards: prog[d.id].cards }; }); }
             if (wm) for (var i = 0; i < list.length; i++) { (await DB.deckMedia(list[i].id)).forEach(function (m) { media.push({ deck: m.deck, name: m.name, blob: m.blob }); }); }
-            blob = await IO.exportFlows({ decks: list, prog: pr, media: media, days: full ? days : null, set: full ? set : null });
-            name = slug + "-" + stamp + ".flows";
+            if (fmt === "html") {
+              if (list.length > 1) slug = "flows-baliky";
+              blob = await IO.exportHtml({ decks: list, prog: pr, media: media, name: slug + ".flows", color: list.length === 1 ? color(list[0]) : "" });
+              name = slug + (list.length > 1 ? "" : "-flows") + ".html";
+            } else {
+              blob = await IO.exportFlows({ decks: list, prog: pr, media: media, days: full ? days : null, set: full ? set : null });
+              name = slug + "-" + stamp + ".flows";
+            }
           } else if (fmt === "anki") { blob = IO.exportAnkiTxt(list); name = slug + "-anki.txt"; }
           else if (fmt === "csv") { blob = IO.exportCsv(list); name = slug + ".csv"; }
           else { blob = IO.exportBook(list[0]); name = slug + "-karty.json"; }

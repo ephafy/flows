@@ -57,7 +57,7 @@ Názvy súborov v zátvorkách sú skúšobné súbory (nie sú súčasťou repo
 - **Quizlet** s vlastným oddeľovačom kariet (`###`, `;;`, `;`…) a pojem/význam cez tabulátor alebo čiarku (`quizlet.txt`).
 - **Test bez kľúča** (prázdna zadná strana, `PATFYZ 3ZS2.apkg`) ostane testom s `d.k = -1`; správna sa doplní z rovnakej
   otázky v inom balíku (test s kľúčom aj karta otázka → odpoveď), inak ju pri učení vyberieš a uložíš („✓ „B“ je správna“).
-- **Otázka → odpoveď na test** (zaškrtávatko pri importe, alebo ⋯ pri balíku → „Prerobiť na test ABCD“): krátke odpovede
+- **Otázka → odpoveď na test** (zaškrtávatko pri importe – predvolene vypnuté, alebo ⋯ pri balíku → „Prerobiť na test ABCD“): krátke odpovede
   (≤ 180 znakov, max. 2 riadky). Možnosti: 1. rovnaká otázka už je testom inde → jej možnosti a vysvetlenie (kľúč sa musí
   zhodovať), 2. inak nesprávne z odpovedí iných kariet – rovnaký druh (číslo, %, ión, áno/nie), dĺžka a gramatický tvar,
   príbuzná téma otázky, tá istá kapitola, plus protiklad správnej (zvyšuje ↔ znižuje, hyper ↔ hypo, je ↔ nie je…);
@@ -69,7 +69,8 @@ Názvy súborov v zátvorkách sú skúšobné súbory (nie sú súčasťou repo
 
 ## Export (⤒)
 
-`.flows` (s postupom alebo bez, s obrázkami, celá záloha) · `.txt` pre Anki (Súbor → Importovať; kapitoly ako podbalíky)
+`.flows` (s postupom alebo bez, s obrázkami, celá záloha) · **HTML → FLOWS** (`.html` na poslanie: po otvorení hneď
+stiahne vložený `.flows`, aj offline; postup predvolene nepribalí) · `.txt` pre Anki (Súbor → Importovať; kapitoly ako podbalíky)
 · `.csv` (Excel) · `.json` v tvare Flows kníh (`window.PF_KARTY`).
 
 ## Súbory

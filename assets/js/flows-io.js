@@ -14,11 +14,11 @@
      .zip              všetko vyššie naraz (+ obrázky v ňom)
      Quizlet           .txt s vlastným oddeľovačom kariet (###, ;;, ;…)
 
-   TEST ABCD  keyIndex(balíky) → fillKeys(balík, ix): test bez kľúča ← rovnaká otázka inde; abcify(balík, ix, convert):
-              navyše karty otázka → odpoveď na test (možnosti z rovnakej otázky inde, inak z ostatných odpovedí balíka)
+   TEST ABCD  keyIndex(balíky) → fillKeys(balík, ix): test bez kľúča ← rovnaká otázka inde; await abcify(balík, ix, convert,
+              tick): navyše karty otázka → odpoveď na test (možnosti z rovnakej otázky inde, inak z ostatných odpovedí balíka)
 
    EXPORT  .flows (s postupom alebo bez, s médiami) · .txt pre Anki (tabulátor, #hlavičky – Súbor → Importovať v Anki)
-           · .csv · .json vo formáte Flows kníh (window.PF_KARTY)
+           · .csv · .json vo formáte Flows kníh (window.PF_KARTY) · .html, ktoré po otvorení samo stiahne .flows (exportHtml)
    ══════════════════════════════════════════════════════════════════════════ */
 (function (root) {
   "use strict";
@@ -612,17 +612,36 @@
     if (!a || a.length > 180 || /<img|<audio/i.test(c.a) || !plain(c.f)) return false;
     return htmlLines(c.a).length <= 2;
   }
-  /* deck → { conv, matched, gen, filled, keyless, able } ; convert = prerobiť aj karty otázka → odpoveď */
-  function abcify(deck, ix, convert) {
+  /* pustí prehliadač k slovu (kreslenie, ťuknutia); MessageChannel sa na rozdiel od setTimeout nebrzdí v karte na pozadí */
+  function pause() { return new Promise(function (ok) { var ch = new MessageChannel(); ch.port1.onmessage = function () { ch.port1.close(); ok(); }; ch.port2.postMessage(0); }); }
+  /* pre každé slovo (kmeň) zoznam položiek, ktoré ho majú → počet spoločných slov s kartou naraz pre celý balík */
+  function postings(sets) {
+    var by = new Map(), size = sets.map(function (s, i) { var ks = Object.keys(s); ks.forEach(function (k) { var l = by.get(k); if (l) l.push(i); else by.set(k, [i]); }); return ks.length; });
+    var cnt = new Int32Array(sets.length);
+    return { size: size, common: function (i) { cnt.fill(0); for (var k in sets[i]) { var l = by.get(k); for (var j = 0; j < l.length; j++) cnt[l[j]]++; } return cnt; } };
+  }
+  /* deck → { conv, matched, gen, filled, keyless, able } ; convert = prerobiť aj karty otázka → odpoveď
+     Beží po kúskoch, aby okno nezamrzlo: tick(hotových, spolu) sa volá asi každých 40 ms; keď vráti false, práca sa
+     zruší a výsledok je null (balík je vtedy prerobený len sčasti – volaj na kópii). */
+  async function abcify(deck, ix, convert, tick) {
     var st = { conv: 0, matched: 0, gen: 0, filled: fillKeys(deck, ix), keyless: 0, able: 0 };
     var able = deck.c.filter(abcAble);
     st.able = able.length;
     if (convert && able.length) {
-      var pool = able.map(function (c) {
-        var a = plain(c.a).replace(NOTE, "").trim();
-        return { c: c, a: a, k: optKey(a), kind: kindOfAns(a), qs: stems(c.f), as: stems(a), sh: shape(a) };
-      });
-      pool.forEach(function (p) {
+      var last = Date.now(), go = async function (done) {
+        if (!tick || Date.now() - last < 40) return true;
+        if (tick(done, able.length) === false) return false;
+        await pause(); last = Date.now();
+        return true;
+      };
+      var pool = [];
+      for (var pi = 0; pi < able.length; pi++) {
+        if (!await go(0)) return null;
+        var pa = plain(able[pi].a).replace(NOTE, "").trim();
+        pool.push({ c: able[pi], a: pa, k: optKey(pa), kind: kindOfAns(pa), qs: stems(able[pi].f), as: stems(pa), sh: shape(pa), w1: fold(pa).split(" ")[0] });
+      }
+      var PQ = postings(pool.map(function (x) { return x.qs; })), PA = postings(pool.map(function (x) { return x.as; })), score = new Float64Array(pool.length);
+      var one = function (p, at) {
         var c = p.c, note = (NOTE.exec(plain(c.a)) || [])[1] || "", o = null, k = 0, w = "", gen = false;
         /* 1. tá istá otázka ako test inde (s kľúčom, ktorý súhlasí; alebo bez kľúča – moja odpoveď ho doplní) */
         var same = (ix[qKey(c.f)] || []).filter(function (s) { return s.it === "abc" && s.d && !s.d.gen && findOpt(s.d.o, p.a) >= 0; });
@@ -644,13 +663,18 @@
           } else {
             triad(p.a).forEach(add);
             var fl = flipText(p.a); if (fl) add(fl);
-            var cand = pool.filter(function (x) { return x !== p && x.k && x.k !== p.k; }).map(function (x) {
-              var sim = jac(p.as, x.as);
-              if (sim > 0.75) return null;   // takmer rovnaká odpoveď – mohla by byť tiež správna
-              var la = Math.max(4, p.a.length), lb = Math.max(4, x.a.length);
-              var s = 2.2 * jac(p.qs, x.qs) + 0.8 * sim + 1.2 * (1 - Math.min(1, Math.abs(Math.log(la / lb)) / 1.6));
-              if (x.kind === p.kind) s += p.kind === "num" || p.kind === "pct" ? 3 : 0.6;
-              else if (p.kind === "num" || p.kind === "pct" || x.kind === "num" || x.kind === "pct" || x.kind === "yn") s -= 2.5;
+            /* podobnosť (jac) sa počíta zo spoločných slov; score = -Infinity → nehodí sa */
+            var cq = PQ.common(at), ca = PA.common(at), nq = PQ.size[at], na = PA.size[at], la = Math.max(4, p.a.length), pn = p.kind === "num" || p.kind === "pct", h0 = hash(String(c.i));
+            for (var i = 0; i < pool.length; i++) {
+              var x = pool[i];
+              score[i] = -Infinity;
+              if (x === p || !x.k || x.k === p.k) continue;
+              var ua = na + PA.size[i] - ca[i], uq = nq + PQ.size[i] - cq[i], sim = ua ? ca[i] / ua : 0;
+              if (sim > 0.75) continue;   // takmer rovnaká odpoveď – mohla by byť tiež správna
+              var lb = Math.max(4, x.a.length);
+              var s = 2.2 * (uq ? cq[i] / uq : 0) + 0.8 * sim + 1.2 * (1 - Math.min(1, Math.abs(Math.log(la / lb)) / 1.6));
+              if (x.kind === p.kind) s += pn ? 3 : 0.6;
+              else if (pn || x.kind === "num" || x.kind === "pct" || x.kind === "yn") s -= 2.5;
               if (x.c.c === c.c && c.c >= 0) s += 0.8;
               /* rovnaký gramatický tvar (pád, číslo) a vzhľad – zapadne do tej istej vety otázky */
               if (p.sh.e1 && p.sh.e1 === x.sh.e1) s += 0.6;
@@ -659,16 +683,21 @@
               if (p.sh.chem !== x.sh.chem) s -= 1.5; else if (p.sh.chem) s += 2;
               s -= 0.25 * Math.min(4, Math.abs(p.sh.n - x.sh.n));
               /* rovnaký začiatok vety (časté pri „zvyšuje sa…“, „pri …“) pôsobí prirodzene */
-              if (fold(x.a).split(" ")[0] === fold(p.a).split(" ")[0]) s += 0.3;
-              return { t: x.a, s: s + (hash32(c.i + x.k) % 1000) / 20000 };
-            }).filter(Boolean).sort(function (a, b) { return b.s - a.s; });
-            /* rozmanitosť: nie dve skoro rovnaké nesprávne */
-            cand.forEach(function (x) {
-              if (picks.length >= 3) return;
-              var xs = stems(x.t);
-              if (picks.some(function (y) { return jac(stems(y), xs) > 0.7; })) return;
-              add(x.t);
-            });
+              if (x.w1 === p.w1) s += 0.3;
+              var hh = h0; for (var q = 0; q < x.k.length; q++) hh = Math.imul(hh ^ x.k.charCodeAt(q), 16777619);   // = hash32(c.i + x.k)
+              score[i] = s + ((hh >>> 0) % 1000) / 20000;
+            }
+            /* od najlepšej; rozmanitosť: nie dve skoro rovnaké nesprávne */
+            var ps = picks.map(stems);
+            while (picks.length < 3) {
+              var best = -1, top = -Infinity;
+              for (var b = 0; b < pool.length; b++) if (score[b] > top) { top = score[b]; best = b; }
+              if (best < 0) break;
+              score[best] = -Infinity;
+              var y = pool[best];
+              if (seen[y.k] || ps.some(function (z) { return jac(z, y.as) > 0.7; })) continue;
+              add(y.a); ps.push(y.as);
+            }
             if (picks.length < 3 && (p.kind === "num" || p.kind === "pct")) numVariants(p.a).forEach(add);
           }
           if (!picks.length) return;
@@ -684,7 +713,8 @@
         c.a = o[k];
         if (w) c.m = "<p>" + w + "</p>";
         st.conv++;
-      });
+      };
+      for (var n = 0; n < pool.length; n++) { if (!await go(n)) return null; one(pool[n], n); }
     }
     deck.c.forEach(function (c) { if (c.it === "abc" && c.d && !hasKey(c)) st.keyless++; });
     return st;
@@ -1469,6 +1499,43 @@
     }
     return zip(files);
   }
+  /* stránka .html so vloženým súborom .flows (base64): po otvorení ho sama stiahne, funguje aj offline
+     opt ako exportFlows + name (názov sťahovaného súboru), color (tlačidlo) → Blob .html */
+  async function exportHtml(opt) {
+    var ds = opt.decks, name = esc(opt.name), blob = await exportFlows(opt);
+    var b64 = await new Promise(function (ok, bad) {
+      var r = new FileReader();
+      r.onload = function () { ok(r.result.slice(r.result.indexOf(",") + 1)); };
+      r.onerror = function () { bad(r.error); };
+      r.readAsDataURL(blob);
+    });
+    var cnt = function (n, a, b, c) { return n.toLocaleString("sk-SK") + " " + (n === 1 ? a : n > 1 && n < 5 ? b : c); };
+    var all = 0, top = 0;
+    ds.forEach(function (d) { all += d.ch.length; top += d.ch.filter(function (c) { return c.u == null || c.u < 0; }).length; });
+    var info = [cnt(ds.reduce(function (s, d) { return s + d.c.length; }, 0), "karta", "karty", "kariet")];
+    if (top) info.push(cnt(top, "kapitola", "kapitoly", "kapitol"));
+    if (all > top) info.push(cnt(all - top, "podkapitola", "podkapitoly", "podkapitol"));
+    var color = /^#[0-9a-f]{6}$/i.test(opt.color || "") ? opt.color : "#7350b8";
+    return new Blob(['<!DOCTYPE html>\n<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n' +
+      "<title>Stiahnuť " + name + "</title>\n" +
+      "<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;text-align:center;color:#222}\n" +
+      "button{font-size:1.1rem;padding:.8rem 1.6rem;border:0;border-radius:.6rem;background:" + color + ";color:#fff;cursor:pointer}\n" +
+      "p{color:#555}</style></head><body>\n" +
+      "<h1>" + ds.map(function (d) { return esc(d.name); }).join("<br>") + "</h1>\n" +
+      "<p>" + info.join(" · ") + "</p>\n" +
+      '<p id="s">Sťahujem súbor…</p>\n' +
+      '<button id="b" data-n="' + name + '">Stiahnuť ' + name + "</button>\n" +
+      "<p>Potom ho otvor vo Flows cez ⤓ (import).</p>\n" +
+      '<script type="text/plain" id="d">', b64, "</script>\n<script>\n" +
+      "function dl(){var s=atob(document.getElementById('d').textContent),t=new Uint8Array(s.length),b=document.getElementById('b');\n" +
+      "for(var i=0;i<s.length;i++)t[i]=s.charCodeAt(i);\n" +
+      "var u=URL.createObjectURL(new Blob([t],{type:'application/octet-stream'}));\n" +
+      "var a=document.createElement('a');a.href=u;a.download=b.dataset.n;document.body.appendChild(a);a.click();a.remove();\n" +
+      "setTimeout(function(){URL.revokeObjectURL(u)},4000);\n" +
+      "document.getElementById('s').textContent='Hotovo – ak sa sťahovanie nespustilo, klikni na tlačidlo.';}\n" +
+      "document.getElementById('b').onclick=dl;window.addEventListener('load',dl);\n" +
+      "</script></body></html>\n"], { type: "text/html;charset=utf-8" });
+  }
   function chPath(d, ci) {
     var p = [];
     for (var g = 0; ci >= 0 && ci < d.ch.length && g < 50; g++) { var c = d.ch[ci]; p.unshift((c.n ? c.n + " " : "") + c.t); ci = c.u != null ? c.u : -1; }
@@ -1510,7 +1577,7 @@
 
   root.FLOWS_IO = {
     read: read, fromTable: fromTable, loadMedia: loadMedia, ROLE_NAMES: ROLE_NAMES,
-    exportFlows: exportFlows, exportAnkiTxt: exportAnkiTxt, exportCsv: exportCsv, exportBook: exportBook,
+    exportFlows: exportFlows, exportHtml: exportHtml, exportAnkiTxt: exportAnkiTxt, exportCsv: exportCsv, exportBook: exportBook,
     sanitize: sanitize, plain: plain, esc: esc, textHtml: textHtml, cloze: cloze, clozeNums: clozeNums, hasCloze: hasCloze,
     kindOf: kindOf, idOf: idOf, newId: newId, chPath: chPath, buildCards: buildCards,
     keyIndex: keyIndex, fillKeys: fillKeys, abcify: abcify, abcAble: abcAble, hasKey: hasKey, keysOf: keysOf,
